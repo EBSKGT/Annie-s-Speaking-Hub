@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import Link from "next/link";
 import AdminDashboard from "@/components/admin/admin-dashboard";
 import LogoutButton from "@/components/logout-button";
 import { listAdminUsers, listTeacherInviteCodes } from "@/lib/admin";
@@ -30,7 +31,21 @@ async function AdminHome() {
             当前管理员：{user.display_name}（{user.username}）
           </p>
         </div>
-        <LogoutButton />
+        <div className="flex items-center gap-3">
+          <Link
+            href="/teacher/materials"
+            className="text-sm rounded border border-slate-300 px-3 py-1.5 hover:bg-slate-100"
+          >
+            材料池
+          </Link>
+          <Link
+            href="/teacher"
+            className="text-sm rounded border border-slate-300 px-3 py-1.5 hover:bg-slate-100"
+          >
+            教师端
+          </Link>
+          <LogoutButton />
+        </div>
       </div>
 
       <AdminDashboard initialUsers={users} initialInviteCodes={inviteCodes} />

@@ -12,7 +12,8 @@ function connect(): Sql {
   }
   const isLocal = /localhost|127\.0\.0\.1/.test(url);
   return postgres(url, {
-    max: 1,
+    // 留出少量并发连接；max: 1 时 Promise.all 并发查询会排队卡住
+    max: 3,
     prepare: false,
     ssl: isLocal ? false : "require",
     connect_timeout: 10,
