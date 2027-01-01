@@ -1,0 +1,97 @@
+import "server-only";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+
+export const MATERIALS_BUCKET = "materials";
+export const MATERIAL_DOWNLOAD_URL_TTL_SECONDS = 60 * 60; // 1 小时
+
+let client: SupabaseClient | null = null;
+let bucketReady: Promise<void> | null = null;
+
+export function isStorageNotConfiguredError(err: unknown): err is Error {
+  return err instanceof Error && err.message.startsWith("存储未配置");
+}
+
+function getSupabase(): SupabaseClient {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !serviceRoleKey) {
+    throw new Error(
+      "存储未配置：请在 .env.local 中设置 NEXT_PUBLIC_SUPABASE_URL 与 SUPABASE_SERVICE_ROLE_KEY",
+    );
+  }
+  if (!client) {
+    client = createClient(url, serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+  }
+  return client;
+}
+
+async function ensureMaterialsBucket(): Promise<void> {
+  if (!bucketReady) {
+    bucketReady = (async () => {
+      const storage = getSupabase().storage;
+      const { data: buckets, error } = await storage.listBuckets();
+      if (error) throw error;
+      if (buckets.some((bucket) => bucket.name === MATERIALS_BUCKET)) return;
+      const { error: createError } = await storage.createBucket(
+        MATERIALS_BUCKET,
+        { public: false },
+      );
+      if (createError && !/already exists/i.test(createError.message)) {
+        throw createError;
+      }
+    })().catch((err) => {
+      bucketReady = null;
+      throw err;
+    });
+  }
+  await bucketReady;
+}
+
+/** 为指定对象路径生成一次性签名上传地址（有效期 2 小时，由 Supabase 控制） */
+export async function createMaterialUploadTarget(path: string): Promise<{
+  signedUrl: string;
+  token: string;
+  path: string;
+}> {
+  await ensureMaterialsBucket();
+  const { data, error } = await getSupabase()
+    .storage.from(MATERIALS_BUCKET)
+    .createSignedUploadUrl(path);
+  if (error || !data) {
+    throw error ?? new Error("生成上传地址失败");
+  }
+  return { signedUrl: data.signedUrl, token: data.token, path: data.path };
+}
+
+/** 检查对象是否已实际上传到存储桶（防止客户端伪造路径） */
+export async function materialObjectExists(path: string): Promise<boolean> {
+  const parts = path.split("/");
+  const name = parts.pop();
+  const folder = parts.join("/");
+  if (!name || !folder) return false;
+
+  const { data, error } = await getSupabase()
+    .storage.from(MATERIALS_BUCKET)
+    .list(folder, { search: name, limit: 100 });
+  if (error) throw error;
+  return data.some((item) => item.name === name);
+}
+
+export async function createMaterialDownloadUrl(path: string): Promise<string> {
+  const { data, error } = await getSupabase()
+    .storage.from(MATERIALS_BUCKET)
+    .createSignedUrl(path, MATERIAL_DOWNLOAD_URL_TTL_SECONDS);
+  if (error || !data) {
+    throw error ?? new Error("生成下载地址失败");
+  }
+  return data.signedUrl;
+}
+
+export async function removeMaterialObject(path: string): Promise<void> {
+  const { error } = await getSupabase()
+    .storage.from(MATERIALS_BUCKET)
+    .remove([path]);
+  if (error) throw error;
+}

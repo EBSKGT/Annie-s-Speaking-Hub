@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import Link from "next/link";
 import LogoutButton from "@/components/logout-button";
 import { requireRole } from "@/lib/auth";
 
@@ -26,6 +27,14 @@ async function TeacherHome() {
       <p className="text-slate-600">
         这里以后显示布置作业和查看提交。
       </p>
+      <div className="flex gap-3 pt-2">
+        <Link
+          href="/teacher/materials"
+          className="rounded bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-700"
+        >
+          进入材料池
+        </Link>
+      </div>
     </div>
   );
 }
