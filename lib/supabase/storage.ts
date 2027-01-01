@@ -65,18 +65,14 @@ export async function createMaterialUploadTarget(path: string): Promise<{
   return { signedUrl: data.signedUrl, token: data.token, path: data.path };
 }
 
-/** 检查对象是否已实际上传到存储桶（防止客户端伪造路径） */
+/** 检查对象是否已实际上传到存储桶（防止客户端伪造路径，HEAD 请求比 list 更轻量） */
 export async function materialObjectExists(path: string): Promise<boolean> {
-  const parts = path.split("/");
-  const name = parts.pop();
-  const folder = parts.join("/");
-  if (!name || !folder) return false;
-
+  if (!path) return false;
   const { data, error } = await getSupabase()
     .storage.from(MATERIALS_BUCKET)
-    .list(folder, { search: name, limit: 100 });
+    .exists(path);
   if (error) throw error;
-  return data.some((item) => item.name === name);
+  return data;
 }
 
 export async function createMaterialDownloadUrl(path: string): Promise<string> {

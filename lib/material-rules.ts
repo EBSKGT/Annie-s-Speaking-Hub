@@ -4,6 +4,21 @@ export type MaterialCategory = (typeof MATERIAL_CATEGORIES)[number]["value"];
 
 export const DEFAULT_MATERIAL_CATEGORY: MaterialCategory = "p1_bank";
 
+export const MATERIAL_PARTS = [
+  { value: 1, label: "P1" },
+  { value: 2, label: "P2" },
+  { value: 3, label: "P3" },
+] as const;
+
+export type MaterialPart = (typeof MATERIAL_PARTS)[number]["value"];
+
+export const MATERIAL_SOURCES = [
+  { value: "teacher_upload", label: "人工上传" },
+  { value: "ai_generated", label: "AI 生成" },
+] as const;
+
+export type MaterialSource = (typeof MATERIAL_SOURCES)[number]["value"];
+
 export const ALLOWED_MATERIAL_EXTENSIONS = ["docx", "pdf", "txt", "md"] as const;
 
 export const MAX_MATERIAL_FILE_SIZE = 20 * 1024 * 1024; // 20MB
@@ -26,6 +41,20 @@ export function getMaterialCategoryLabel(value: string): string {
   return (
     MATERIAL_CATEGORIES.find((category) => category.value === value)?.label ??
     value
+  );
+}
+
+export function isMaterialPart(value: unknown): value is MaterialPart {
+  return value === 1 || value === 2 || value === 3;
+}
+
+export function getMaterialPartLabel(part: number): string {
+  return MATERIAL_PARTS.find((item) => item.value === part)?.label ?? `P${part}`;
+}
+
+export function getMaterialSourceLabel(source: string): string {
+  return (
+    MATERIAL_SOURCES.find((item) => item.value === source)?.label ?? source
   );
 }
 
@@ -59,6 +88,30 @@ export function validateMaterialFile(input: {
   }
   if (input.size > MAX_MATERIAL_FILE_SIZE) {
     return "文件不能超过 20MB";
+  }
+  return null;
+}
+
+/** 校验单个文件的必填标签（服务端与客户端共用） */
+export function validateMaterialMetadata(input: {
+  title: unknown;
+  part: unknown;
+  has_questions: unknown;
+  has_corpus: unknown;
+  has_handout: unknown;
+}): string | null {
+  const title = typeof input.title === "string" ? input.title.trim() : "";
+  if (!title) return "请填写标题";
+  if (title.length > 200) return "标题不能超过 200 个字";
+  if (!isMaterialPart(input.part)) return "请选择题型（P1/P2/P3）";
+  if (typeof input.has_questions !== "boolean") {
+    return "请选择“是否包含题目”";
+  }
+  if (typeof input.has_corpus !== "boolean") {
+    return "请选择“是否包含语料/参考答案”";
+  }
+  if (typeof input.has_handout !== "boolean") {
+    return "请选择“是否包含讲义材料”";
   }
   return null;
 }

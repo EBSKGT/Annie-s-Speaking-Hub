@@ -1,15 +1,29 @@
 "use client";
 
-import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import {
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type DragEvent,
+  type FormEvent,
+} from "react";
 import {
   ALLOWED_MATERIAL_EXTENSIONS,
+  MATERIAL_PARTS,
+  MATERIAL_SOURCES,
   formatFileSize,
   getFileExtension,
-  getMaterialCategoryLabel,
   getMaterialMimeType,
+  getMaterialPartLabel,
+  getMaterialSourceLabel,
   validateMaterialFile,
+  validateMaterialMetadata,
+  type MaterialPart,
 } from "@/lib/material-rules";
 import type { MaterialParseStatus, MaterialRow } from "@/lib/material-types";
+
+const CONCURRENCY = 3;
 
 const PARSE_STATUS_STYLES: Record<
   MaterialParseStatus,
@@ -22,105 +36,349 @@ const PARSE_STATUS_STYLES: Record<
   confirmed: { label: "已确认", className: "bg-green-100 text-green-700" },
 };
 
+type UploadItemStatus =
+  | "invalid"
+  | "editing"
+  | "uploading"
+  | "saving"
+  | "success"
+  | "error";
+
+type UploadItem = {
+  id: string;
+  file: File;
+  title: string;
+  part: MaterialPart | null;
+  hasQuestions: boolean | null;
+  hasCorpus: boolean | null;
+  hasHandout: boolean | null;
+  status: UploadItemStatus;
+  progress: number;
+  error: string;
+};
+
+function makeItemId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+function createUploadItem(file: File): UploadItem {
+  const validationError = validateMaterialFile({
+    filename: file.name,
+    size: file.size,
+  });
+  return {
+    id: makeItemId(),
+    file,
+    title: file.name.replace(/\.[^.]+$/, "") || file.name,
+    part: null,
+    hasQuestions: null,
+    hasCorpus: null,
+    hasHandout: null,
+    status: validationError ? "invalid" : "editing",
+    progress: 0,
+    error: validationError ?? "",
+  };
+}
+
+function metadataErrorFor(item: UploadItem): string | null {
+  return validateMaterialMetadata({
+    title: item.title,
+    part: item.part,
+    has_questions: item.hasQuestions,
+    has_corpus: item.hasCorpus,
+    has_handout: item.hasHandout,
+  });
+}
+
+function putWithProgress(
+  url: string,
+  file: File,
+  onProgress: (percent: number) => void,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", url);
+    xhr.setRequestHeader(
+      "content-type",
+      file.type || getMaterialMimeType(file.name),
+    );
+    xhr.setRequestHeader("x-upsert", "false");
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) {
+        onProgress(Math.round((event.loaded / event.total) * 100));
+      }
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) resolve();
+      else reject(new Error(`文件上传失败（HTTP ${xhr.status}）`));
+    };
+    xhr.onerror = () => reject(new Error("网络异常，文件上传失败"));
+    xhr.onabort = () => reject(new Error("上传已取消"));
+    xhr.send(file);
+  });
+}
+
+function BooleanChoice({
+  label,
+  name,
+  value,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  name: string;
+  value: boolean | null;
+  onChange: (value: boolean) => void;
+  disabled: boolean;
+}) {
+  const baseClass =
+    "inline-flex items-center gap-1.5 rounded border px-2.5 py-1.5 text-sm cursor-pointer";
+  return (
+    <div>
+      <div className="text-xs text-slate-500 mb-1">{label}（必选）</div>
+      <div className="flex gap-2">
+        <label
+          className={`${baseClass} ${
+            value === true
+              ? "border-blue-500 bg-blue-50 text-blue-700"
+              : "border-slate-300 bg-white"
+          } ${disabled ? "opacity-60 cursor-not-allowed" : ""}`}
+        >
+          <input
+            type="radio"
+            name={name}
+            checked={value === true}
+            onChange={() => onChange(true)}
+            disabled={disabled}
+            className="accent-blue-600"
+          />
+          是
+        </label>
+        <label
+          className={`${baseClass} ${
+            value === false
+              ? "border-blue-500 bg-blue-50 text-blue-700"
+              : "border-slate-300 bg-white"
+          } ${disabled ? "opacity-60 cursor-not-allowed" : ""}`}
+        >
+          <input
+            type="radio"
+            name={name}
+            checked={value === false}
+            onChange={() => onChange(false)}
+            disabled={disabled}
+            className="accent-blue-600"
+          />
+          否
+        </label>
+      </div>
+      {value === null && !disabled && (
+        <p className="text-[11px] text-amber-600 mt-1">未选择</p>
+      )}
+    </div>
+  );
+}
+
+function StatusBadge({ item }: { item: UploadItem }) {
+  let label = "待上传";
+  let className = "bg-slate-100 text-slate-600";
+  if (item.status === "invalid") {
+    label = "无法上传";
+    className = "bg-red-100 text-red-700";
+  } else if (item.status === "editing" && metadataErrorFor(item)) {
+    label = "待补全";
+    className = "bg-amber-100 text-amber-700";
+  } else if (item.status === "uploading") {
+    label = `上传中 ${item.progress}%`;
+    className = "bg-blue-100 text-blue-700";
+  } else if (item.status === "saving") {
+    label = "保存中…";
+    className = "bg-blue-100 text-blue-700";
+  } else if (item.status === "success") {
+    label = "成功";
+    className = "bg-green-100 text-green-700";
+  } else if (item.status === "error") {
+    label = "失败";
+    className = "bg-red-100 text-red-700";
+  }
+  return (
+    <span className={`inline-block rounded px-2 py-0.5 text-xs ${className}`}>
+      {label}
+    </span>
+  );
+}
+
 export default function MaterialsManager({
   initialMaterials,
 }: {
   initialMaterials: MaterialRow[];
 }) {
   const [materials, setMaterials] = useState(initialMaterials);
-  const [file, setFile] = useState<File | null>(null);
-  const [title, setTitle] = useState("");
+  const [items, setItems] = useState<UploadItem[]>([]);
+  const [dragging, setDragging] = useState(false);
+  const [uploadingBatch, setUploadingBatch] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [uploading, setUploading] = useState(false);
+  const [partFilter, setPartFilter] = useState("all");
+  const [contentFilter, setContentFilter] = useState("all");
+  const [sourceFilter, setSourceFilter] = useState("all");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
-    setError("");
-    setNotice("");
-    const selected = e.target.files?.[0] ?? null;
-    if (!selected) {
-      setFile(null);
-      return;
-    }
-    const validationError = validateMaterialFile({
-      filename: selected.name,
-      size: selected.size,
+  const accept = ALLOWED_MATERIAL_EXTENSIONS.map((ext) => `.${ext}`).join(",");
+  const editingItems = items.filter((item) => item.status === "editing");
+  const incompleteItems = editingItems.filter(
+    (item) => metadataErrorFor(item) !== null,
+  );
+  const canUpload =
+    !uploadingBatch && editingItems.length > 0 && incompleteItems.length === 0;
+
+  const filteredMaterials = useMemo(() => {
+    return materials.filter((material) => {
+      if (partFilter !== "all" && String(material.part) !== partFilter) {
+        return false;
+      }
+      if (sourceFilter !== "all" && material.source !== sourceFilter) {
+        return false;
+      }
+      if (contentFilter === "questions" && !material.has_questions) {
+        return false;
+      }
+      if (contentFilter === "corpus" && !material.has_corpus) {
+        return false;
+      }
+      if (contentFilter === "handout" && !material.has_handout) {
+        return false;
+      }
+      return true;
     });
-    if (validationError) {
-      setError(validationError);
-      setFile(null);
-      e.target.value = "";
-      return;
-    }
-    setFile(selected);
+  }, [materials, partFilter, contentFilter, sourceFilter]);
+
+  function updateItem(id: string, patch: Partial<UploadItem>) {
+    setItems((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, ...patch } : item)),
+    );
   }
 
-  async function handleUpload(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+  function addFiles(files: File[]) {
+    if (files.length === 0) return;
     setError("");
     setNotice("");
-    if (!file) {
-      setError("请先选择要上传的文件");
-      return;
-    }
+    setItems((prev) => [...prev, ...files.map(createUploadItem)]);
+  }
 
-    setUploading(true);
+  function handleInputChange(e: ChangeEvent<HTMLInputElement>) {
+    addFiles(Array.from(e.target.files ?? []));
+    e.target.value = "";
+  }
+
+  function handleDrop(e: DragEvent<HTMLDivElement>) {
+    e.preventDefault();
+    setDragging(false);
+    if (uploadingBatch) return;
+    addFiles(Array.from(e.dataTransfer.files ?? []));
+  }
+
+  function removeItem(id: string) {
+    setItems((prev) => prev.filter((item) => item.id !== id));
+  }
+
+  async function uploadSingle(item: UploadItem): Promise<boolean> {
+    updateItem(item.id, { status: "uploading", progress: 0, error: "" });
     try {
       const signRes = await fetch("/api/materials/upload-url", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ filename: file.name, size: file.size }),
+        body: JSON.stringify({ filename: item.file.name, size: item.file.size }),
       });
       const signData = await signRes.json().catch(() => ({}));
       if (!signRes.ok) {
-        setError(signData.error ?? "获取上传地址失败，请稍后再试");
-        return;
+        throw new Error(signData.error ?? "获取上传地址失败，请稍后再试");
       }
 
-      const putRes = await fetch(signData.signedUrl, {
-        method: "PUT",
-        headers: {
-          "content-type": file.type || getMaterialMimeType(file.name),
-          "x-upsert": "false",
-        },
-        body: file,
+      await putWithProgress(signData.signedUrl, item.file, (percent) => {
+        updateItem(item.id, { progress: percent });
       });
-      if (!putRes.ok) {
-        setError("文件上传失败，请检查网络后重试");
-        return;
-      }
+      updateItem(item.id, { progress: 100, status: "saving" });
 
       const createRes = await fetch("/api/materials", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          title: title.trim(),
-          originalFilename: file.name,
-          size: file.size,
+          title: item.title.trim(),
+          originalFilename: item.file.name,
+          size: item.file.size,
           storagePath: signData.storagePath,
+          part: item.part,
+          has_questions: item.hasQuestions,
+          has_corpus: item.hasCorpus,
+          has_handout: item.hasHandout,
         }),
       });
       const createData = await createRes.json().catch(() => ({}));
       if (!createRes.ok) {
-        setError(createData.error ?? "保存材料失败，请稍后再试");
-        return;
+        throw new Error(createData.error ?? "保存材料失败，请稍后再试");
       }
 
       const created: MaterialRow = createData.material;
       setMaterials((prev) => [created, ...prev]);
-      setFile(null);
-      setTitle("");
-      setNotice("上传成功，原文件已保存到材料池。");
-      if (fileInputRef.current) fileInputRef.current.value = "";
-    } catch {
-      setError("网络异常，请检查网络后重试");
-    } finally {
-      setUploading(false);
+      updateItem(item.id, { status: "success", progress: 100, error: "" });
+      return true;
+    } catch (err) {
+      updateItem(item.id, {
+        status: "error",
+        error: err instanceof Error ? err.message : "上传失败，请重试",
+      });
+      return false;
     }
   }
 
-  const accept = ALLOWED_MATERIAL_EXTENSIONS.map((ext) => `.${ext}`).join(",");
+  async function handleUpload(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (uploadingBatch) return;
+    setError("");
+    setNotice("");
+    const pending = items.filter((item) => item.status === "editing");
+    if (pending.length === 0) {
+      setError("请先选择文件并填写标签");
+      return;
+    }
+    if (pending.some((item) => metadataErrorFor(item) !== null)) {
+      setError("还有文件未补全必填标签，请补全后再上传");
+      return;
+    }
+
+    setUploadingBatch(true);
+    let successCount = 0;
+    let failedCount = 0;
+    try {
+      let cursor = 0;
+      const worker = async () => {
+        while (cursor < pending.length) {
+          const item = pending[cursor];
+          cursor += 1;
+          const ok = await uploadSingle(item);
+          if (ok) successCount += 1;
+          else failedCount += 1;
+        }
+      };
+      const workerCount = Math.min(CONCURRENCY, pending.length);
+      await Promise.all(
+        Array.from({ length: workerCount }, () => worker()),
+      );
+      if (failedCount === 0) {
+        setNotice(`上传完成：成功 ${successCount} 个文件。`);
+      } else {
+        setNotice(
+          `上传完成：成功 ${successCount} 个，失败 ${failedCount} 个，请查看失败原因。`,
+        );
+      }
+    } finally {
+      setUploadingBatch(false);
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -128,48 +386,44 @@ export default function MaterialsManager({
         <div>
           <h2 className="text-lg font-semibold">上传材料</h2>
           <p className="text-sm text-slate-500">
-            支持 {accept}，单个文件不超过 20MB。原文件会永久保留，不会在解析后删除。
+            支持一次选择或拖入多个文件（{accept}，单个不超过 20MB）。每个文件需单独填写标题、题型和内容标签；原文件会永久保留。
           </p>
         </div>
 
-        <form onSubmit={handleUpload} className="space-y-3">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label htmlFor="materialTitle" className="block text-sm mb-1">
-                标题（选填）
-              </label>
-              <input
-                id="materialTitle"
-                className="w-full border rounded px-3 py-2 text-sm"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="留空默认使用文件名"
-                maxLength={200}
-                disabled={uploading}
-              />
-            </div>
-            <div>
-              <label htmlFor="materialFile" className="block text-sm mb-1">
-                原始文件
-              </label>
-              <input
-                id="materialFile"
-                ref={fileInputRef}
-                type="file"
-                accept={accept}
-                onChange={handleFileChange}
-                disabled={uploading}
-                className="w-full text-sm border rounded px-3 py-1.5 file:mr-3 file:rounded file:border-0 file:bg-slate-100 file:px-3 file:py-1 file:text-sm file:text-slate-700"
-              />
-            </div>
-          </div>
-
-          {file && (
-            <p className="text-xs text-slate-500">
-              已选择：{file.name}（{formatFileSize(file.size)}，
-              {getFileExtension(file.name).toUpperCase()}）
+        <form onSubmit={handleUpload} className="space-y-4">
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              if (!uploadingBatch) setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={handleDrop}
+            className={`rounded-lg border-2 border-dashed p-4 transition-colors ${
+              dragging
+                ? "border-blue-500 bg-blue-50"
+                : "border-slate-300 bg-slate-50"
+            }`}
+          >
+            <label
+              htmlFor="materialFiles"
+              className="block text-sm font-medium mb-2"
+            >
+              选择原始文件（可多选）
+            </label>
+            <input
+              id="materialFiles"
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept={accept}
+              onChange={handleInputChange}
+              disabled={uploadingBatch}
+              className="w-full text-sm file:mr-3 file:rounded file:border-0 file:bg-slate-200 file:px-3 file:py-1.5 file:text-sm file:text-slate-700"
+            />
+            <p className="text-xs text-slate-500 mt-2">
+              提示：也可以把多个文件直接拖拽到这块区域
             </p>
-          )}
+          </div>
 
           {notice && (
             <p className="text-sm text-green-700 bg-green-50 border border-green-200 rounded px-3 py-2">
@@ -182,20 +436,274 @@ export default function MaterialsManager({
             </p>
           )}
 
-          <button
-            type="submit"
-            disabled={uploading || !file}
-            className="rounded bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-700 disabled:opacity-60"
-          >
-            {uploading ? "上传中…" : "上传到材料池"}
-          </button>
+          {items.length > 0 && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <h3 className="text-sm font-semibold">
+                  待上传文件 / 上传结果（{items.length}）
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setItems([])}
+                  disabled={uploadingBatch}
+                  className="text-xs text-slate-500 hover:text-red-600 disabled:opacity-50"
+                >
+                  清空上传列表
+                </button>
+              </div>
+
+              {items.map((item, index) => {
+                const fieldsDisabled =
+                  uploadingBatch || item.status !== "editing";
+                const metaError =
+                  item.status === "editing" ? metadataErrorFor(item) : null;
+
+                return (
+                  <div
+                    key={item.id}
+                    className="border rounded-lg p-4 space-y-3 bg-slate-50/60"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium truncate">
+                          {index + 1}. {item.file.name}
+                        </div>
+                        <div className="text-xs text-slate-500">
+                          {formatFileSize(item.file.size)} ·{" "}
+                          {getFileExtension(item.file.name).toUpperCase() ||
+                            "未知格式"}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <StatusBadge item={item} />
+                        {item.status !== "uploading" &&
+                          item.status !== "saving" && (
+                            <button
+                              type="button"
+                              onClick={() => removeItem(item.id)}
+                              disabled={uploadingBatch}
+                              className="text-xs text-slate-500 hover:text-red-600 disabled:opacity-50"
+                            >
+                              移除
+                            </button>
+                          )}
+                      </div>
+                    </div>
+
+                    {item.status === "invalid" ? (
+                      <p className="text-xs text-red-600">{item.error}</p>
+                    ) : (
+                      <>
+                        <div className="grid gap-3 md:grid-cols-2">
+                          <div>
+                            <label
+                              htmlFor={`title-${item.id}`}
+                              className="block text-xs text-slate-500 mb-1"
+                            >
+                              标题（必填）
+                            </label>
+                            <input
+                              id={`title-${item.id}`}
+                              value={item.title}
+                              onChange={(e) =>
+                                updateItem(item.id, { title: e.target.value })
+                              }
+                              disabled={fieldsDisabled}
+                              maxLength={200}
+                              placeholder="该文件的标题/名称"
+                              className="w-full border rounded px-3 py-1.5 text-sm bg-white disabled:bg-slate-100"
+                            />
+                          </div>
+                          <div>
+                            <label
+                              htmlFor={`part-${item.id}`}
+                              className="block text-xs text-slate-500 mb-1"
+                            >
+                              题型（必选）
+                            </label>
+                            <select
+                              id={`part-${item.id}`}
+                              value={item.part ?? ""}
+                              onChange={(e) =>
+                                updateItem(item.id, {
+                                  part: e.target.value
+                                    ? (Number(e.target.value) as MaterialPart)
+                                    : null,
+                                })
+                              }
+                              disabled={fieldsDisabled}
+                              className="w-full border rounded px-3 py-1.5 text-sm bg-white disabled:bg-slate-100"
+                            >
+                              <option value="">请选择题型</option>
+                              {MATERIAL_PARTS.map((partOption) => (
+                                <option
+                                  key={partOption.value}
+                                  value={partOption.value}
+                                >
+                                  {partOption.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+
+                        <div className="grid gap-3 sm:grid-cols-3">
+                          <BooleanChoice
+                            label="是否包含题目"
+                            name={`questions-${item.id}`}
+                            value={item.hasQuestions}
+                            onChange={(value) =>
+                              updateItem(item.id, { hasQuestions: value })
+                            }
+                            disabled={fieldsDisabled}
+                          />
+                          <BooleanChoice
+                            label="是否包含语料/参考答案"
+                            name={`corpus-${item.id}`}
+                            value={item.hasCorpus}
+                            onChange={(value) =>
+                              updateItem(item.id, { hasCorpus: value })
+                            }
+                            disabled={fieldsDisabled}
+                          />
+                          <BooleanChoice
+                            label="是否包含讲义材料"
+                            name={`handout-${item.id}`}
+                            value={item.hasHandout}
+                            onChange={(value) =>
+                              updateItem(item.id, { hasHandout: value })
+                            }
+                            disabled={fieldsDisabled}
+                          />
+                        </div>
+
+                        {metaError && (
+                          <p className="text-xs text-amber-700">
+                            还需补全：{metaError}
+                          </p>
+                        )}
+
+                        {item.status === "uploading" && (
+                          <div className="space-y-1">
+                            <div className="h-1.5 w-full rounded bg-slate-200 overflow-hidden">
+                              <div
+                                className="h-full bg-blue-500 transition-all"
+                                style={{ width: `${item.progress}%` }}
+                              />
+                            </div>
+                          </div>
+                        )}
+
+                        {item.status === "saving" && (
+                          <p className="text-xs text-blue-600">
+                            文件已上传，正在保存材料记录…
+                          </p>
+                        )}
+
+                        {item.status === "success" && (
+                          <p className="text-xs text-green-700">
+                            上传成功，已保存到材料池。
+                          </p>
+                        )}
+
+                        {item.status === "error" && (
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-red-600">
+                            <span>失败原因：{item.error}</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateItem(item.id, {
+                                  status: "editing",
+                                  progress: 0,
+                                  error: "",
+                                })
+                              }
+                              disabled={uploadingBatch}
+                              className="rounded border border-red-300 px-2 py-0.5 hover:bg-red-50 disabled:opacity-50"
+                            >
+                              重试
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {items.length > 0 && (
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="submit"
+                disabled={!canUpload}
+                className="rounded bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-700 disabled:opacity-60"
+              >
+                {uploadingBatch
+                  ? "正在上传…"
+                  : `上传全部待上传文件（${editingItems.length}）`}
+              </button>
+              {!uploadingBatch && incompleteItems.length > 0 && (
+                <span className="text-xs text-amber-700">
+                  还有 {incompleteItems.length} 个文件未补全必填标签
+                </span>
+              )}
+            </div>
+          )}
         </form>
       </section>
 
       <section className="bg-white rounded-lg shadow p-5 space-y-4">
-        <div>
-          <h2 className="text-lg font-semibold">材料列表</h2>
-          <p className="text-sm text-slate-500">共 {materials.length} 份材料</p>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold">材料列表</h2>
+            <p className="text-sm text-slate-500">
+              共 {materials.length} 份材料
+              {filteredMaterials.length !== materials.length
+                ? `（筛选后 ${filteredMaterials.length} 份）`
+                : ""}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2 text-sm">
+            <select
+              aria-label="按题型筛选"
+              value={partFilter}
+              onChange={(e) => setPartFilter(e.target.value)}
+              className="border rounded px-2 py-1.5 bg-white"
+            >
+              <option value="all">全部题型</option>
+              {MATERIAL_PARTS.map((partOption) => (
+                <option key={partOption.value} value={partOption.value}>
+                  {partOption.label}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="按内容筛选"
+              value={contentFilter}
+              onChange={(e) => setContentFilter(e.target.value)}
+              className="border rounded px-2 py-1.5 bg-white"
+            >
+              <option value="all">全部内容</option>
+              <option value="questions">含题目</option>
+              <option value="corpus">含语料/参考答案</option>
+              <option value="handout">含讲义材料</option>
+            </select>
+            <select
+              aria-label="按来源筛选"
+              value={sourceFilter}
+              onChange={(e) => setSourceFilter(e.target.value)}
+              className="border rounded px-2 py-1.5 bg-white"
+            >
+              <option value="all">全部来源</option>
+              {MATERIAL_SOURCES.map((sourceOption) => (
+                <option key={sourceOption.value} value={sourceOption.value}>
+                  {sourceOption.label}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
         <div className="overflow-x-auto">
@@ -203,7 +711,9 @@ export default function MaterialsManager({
             <thead className="text-slate-500 border-b">
               <tr>
                 <th className="py-2 pr-3 font-medium">标题 / 原文件名</th>
-                <th className="py-2 pr-3 font-medium">分类</th>
+                <th className="py-2 pr-3 font-medium">题型</th>
+                <th className="py-2 pr-3 font-medium">内容标签</th>
+                <th className="py-2 pr-3 font-medium">来源</th>
                 <th className="py-2 pr-3 font-medium">大小</th>
                 <th className="py-2 pr-3 font-medium">解析状态</th>
                 <th className="py-2 pr-3 font-medium">上传者</th>
@@ -212,7 +722,7 @@ export default function MaterialsManager({
               </tr>
             </thead>
             <tbody>
-              {materials.map((material) => {
+              {filteredMaterials.map((material) => {
                 const status =
                   PARSE_STATUS_STYLES[material.parse_status] ??
                   PARSE_STATUS_STYLES.pending;
@@ -225,7 +735,44 @@ export default function MaterialsManager({
                       </div>
                     </td>
                     <td className="py-2 pr-3">
-                      {getMaterialCategoryLabel(material.category)}
+                      <span className="inline-block rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-700">
+                        {getMaterialPartLabel(material.part)}
+                      </span>
+                    </td>
+                    <td className="py-2 pr-3">
+                      <div className="flex flex-wrap gap-1">
+                        {material.has_questions && (
+                          <span className="inline-block rounded bg-blue-100 px-2 py-0.5 text-xs text-blue-700">
+                            题目
+                          </span>
+                        )}
+                        {material.has_corpus && (
+                          <span className="inline-block rounded bg-purple-100 px-2 py-0.5 text-xs text-purple-700">
+                            语料
+                          </span>
+                        )}
+                        {material.has_handout && (
+                          <span className="inline-block rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-700">
+                            讲义
+                          </span>
+                        )}
+                        {!material.has_questions &&
+                          !material.has_corpus &&
+                          !material.has_handout && (
+                            <span className="text-xs text-slate-400">—</span>
+                          )}
+                      </div>
+                    </td>
+                    <td className="py-2 pr-3">
+                      <span
+                        className={`inline-block rounded px-2 py-0.5 text-xs ${
+                          material.source === "ai_generated"
+                            ? "bg-purple-100 text-purple-700"
+                            : "bg-green-100 text-green-700"
+                        }`}
+                      >
+                        {getMaterialSourceLabel(material.source)}
+                      </span>
                     </td>
                     <td className="py-2 pr-3 text-slate-500">
                       {formatFileSize(material.file_size)}
@@ -257,13 +804,15 @@ export default function MaterialsManager({
                   </tr>
                 );
               })}
-              {materials.length === 0 && (
+              {filteredMaterials.length === 0 && (
                 <tr>
                   <td
-                    colSpan={7}
+                    colSpan={9}
                     className="py-8 text-center text-slate-400"
                   >
-                    还没有材料，先上传第一份题目原文件吧
+                    {materials.length === 0
+                      ? "还没有材料，先上传第一份文件吧"
+                      : "当前筛选条件下没有材料"}
                   </td>
                 </tr>
               )}

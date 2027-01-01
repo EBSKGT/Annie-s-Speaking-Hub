@@ -2,11 +2,11 @@ import { NextResponse } from "next/server";
 import { requireApiRoles } from "@/lib/api-auth";
 import { isDbNotConfiguredError } from "@/lib/db";
 import {
-  DEFAULT_MATERIAL_CATEGORY,
   getFileExtension,
   getMaterialMimeType,
-  isMaterialCategory,
   validateMaterialFile,
+  validateMaterialMetadata,
+  type MaterialPart,
 } from "@/lib/material-rules";
 import { createMaterialRecord, listMaterials } from "@/lib/materials";
 import {
@@ -53,8 +53,6 @@ export async function POST(request: Request) {
   const size = typeof body.size === "number" ? body.size : Number(body.size);
   const storagePath =
     typeof body.storagePath === "string" ? body.storagePath.trim() : "";
-  const rawTitle = typeof body.title === "string" ? body.title.trim() : "";
-  const category = body.category ?? DEFAULT_MATERIAL_CATEGORY;
 
   if (/[\\/]/.test(originalFilename)) {
     return NextResponse.json({ error: "文件名不正确" }, { status: 400 });
@@ -66,18 +64,23 @@ export async function POST(request: Request) {
   if (fileError) {
     return NextResponse.json({ error: fileError }, { status: 400 });
   }
-  if (!isMaterialCategory(category)) {
-    return NextResponse.json(
-      { error: "材料分类暂不支持" },
-      { status: 400 },
-    );
+
+  const metadataError = validateMaterialMetadata({
+    title: body.title,
+    part: body.part,
+    has_questions: body.has_questions,
+    has_corpus: body.has_corpus,
+    has_handout: body.has_handout,
+  });
+  if (metadataError) {
+    return NextResponse.json({ error: metadataError }, { status: 400 });
   }
-  if (rawTitle.length > 200) {
-    return NextResponse.json(
-      { error: "标题不能超过 200 个字" },
-      { status: 400 },
-    );
-  }
+
+  const title = (body.title as string).trim();
+  const part = body.part as MaterialPart;
+  const hasQuestions = body.has_questions as boolean;
+  const hasCorpus = body.has_corpus as boolean;
+  const hasHandout = body.has_handout as boolean;
 
   const ext = getFileExtension(originalFilename);
   const expectedPathRe = new RegExp(
@@ -87,9 +90,6 @@ export async function POST(request: Request) {
   if (!expectedPathRe.test(storagePath)) {
     return NextResponse.json({ error: "存储路径不正确" }, { status: 400 });
   }
-
-  const title =
-    rawTitle || originalFilename.replace(/\.[^.]+$/, "") || originalFilename;
 
   try {
     const exists = await materialObjectExists(storagePath);
@@ -104,7 +104,12 @@ export async function POST(request: Request) {
     try {
       material = await createMaterialRecord({
         title,
-        category,
+        category: `p${part}_bank`,
+        part,
+        hasQuestions,
+        hasCorpus,
+        hasHandout,
+        source: "teacher_upload",
         originalFilename,
         storageBucket: MATERIALS_BUCKET,
         storagePath,

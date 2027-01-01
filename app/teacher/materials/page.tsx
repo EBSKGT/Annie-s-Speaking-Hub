@@ -32,7 +32,7 @@ async function MaterialsHome() {
           </div>
           <h1 className="text-2xl font-bold">材料池 · P1 题库</h1>
           <p className="text-sm text-slate-500">
-            集中存放题目原始文件；后续模块可对单个文件执行“解析为题目”。
+            集中存放题目原始文件，支持批量上传并按文件标注题型与内容标签；后续可对单个文件执行解析与拆分。
           </p>
         </div>
         <LogoutButton />
