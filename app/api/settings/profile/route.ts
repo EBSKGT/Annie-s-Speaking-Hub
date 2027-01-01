@@ -28,10 +28,12 @@ export async function PATCH(request: Request) {
   }
 
   try {
+    const realName =
+      typeof body.real_name === "string" ? body.real_name.trim() : "";
     const profile = await updateProfileBasicInfo({
       userId: guard.user.id,
       displayName: (body.display_name as string).trim(),
-      realName: (body.real_name as string).trim(),
+      realName: realName || null,
     });
     if (!profile) {
       return NextResponse.json({ error: "账号资料不存在" }, { status: 404 });

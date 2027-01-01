@@ -20,7 +20,6 @@ export default function RegisterCompleteForm({
   defaultDisplayName: string;
 }) {
   const [displayName, setDisplayName] = useState(defaultDisplayName ?? "");
-  const [realName, setRealName] = useState("");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [teacherDone, setTeacherDone] = useState("");
@@ -34,8 +33,8 @@ export default function RegisterCompleteForm({
       setError("请填写昵称");
       return;
     }
-    if (!realName.trim()) {
-      setError("请填写真实姓名");
+    if (displayName.includes("@")) {
+      setError("昵称不能包含 @ 符号（用于区分邮箱登录）");
       return;
     }
 
@@ -46,7 +45,6 @@ export default function RegisterCompleteForm({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           display_name: displayName.trim(),
-          real_name: realName.trim(),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -118,20 +116,6 @@ export default function RegisterCompleteForm({
             autoComplete="nickname"
           />
         </div>
-        <div>
-          <label htmlFor="realName" className="block text-sm mb-1">
-            真实姓名
-          </label>
-          <input
-            id="realName"
-            className="w-full border rounded px-3 py-2"
-            value={realName}
-            onChange={(e) => setRealName(e.target.value)}
-            placeholder="用于老师查看作业和班级管理"
-            autoComplete="name"
-          />
-        </div>
-
         {notice && (
           <p className="text-sm text-green-700 bg-green-50 border border-green-200 rounded px-3 py-2">
             {notice}

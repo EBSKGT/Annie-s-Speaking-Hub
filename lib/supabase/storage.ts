@@ -118,6 +118,102 @@ export async function uploadMaterialJsonObject(
   return { size: bytes.byteLength };
 }
 
+export const RECORDINGS_BUCKET = "recordings";
+export const RECORDING_MAX_SIZE = 20 * 1024 * 1024; // 20MB
+export const RECORDING_DOWNLOAD_URL_TTL_SECONDS = 60 * 60;
+let recordingsBucketReady: Promise<void> | null = null;
+
+async function ensureRecordingsBucket(): Promise<void> {
+  if (!recordingsBucketReady) {
+    recordingsBucketReady = (async () => {
+      const storage = getSupabase().storage;
+      const { data: buckets, error } = await storage.listBuckets();
+      if (error) throw error;
+      if (buckets.some((bucket) => bucket.name === RECORDINGS_BUCKET)) return;
+      const { error: createError } = await storage.createBucket(
+        RECORDINGS_BUCKET,
+        {
+          public: false,
+          fileSizeLimit: RECORDING_MAX_SIZE,
+          allowedMimeTypes: [
+            "audio/webm",
+            "audio/ogg",
+            "audio/mp4",
+            "audio/mpeg",
+            "audio/wav",
+            "audio/x-m4a",
+            "audio/aac",
+          ],
+        },
+      );
+      if (createError && !/already exists/i.test(createError.message)) {
+        throw createError;
+      }
+    })().catch((err) => {
+      recordingsBucketReady = null;
+      throw err;
+    });
+  }
+  await recordingsBucketReady;
+}
+
+/** 生成学生录音的一次性签名上传地址（recordings 私有桶） */
+export async function createRecordingUploadTarget(path: string): Promise<{
+  signedUrl: string;
+  token: string;
+  path: string;
+}> {
+  await ensureRecordingsBucket();
+  const { data, error } = await getSupabase()
+    .storage.from(RECORDINGS_BUCKET)
+    .createSignedUploadUrl(path);
+  if (error || !data) {
+    throw error ?? new Error("生成录音上传地址失败");
+  }
+  return { signedUrl: data.signedUrl, token: data.token, path: data.path };
+}
+
+export async function recordingObjectExists(path: string): Promise<boolean> {
+  if (!path) return false;
+  const { data, error } = await getSupabase()
+    .storage.from(RECORDINGS_BUCKET)
+    .exists(path);
+  if (error) throw error;
+  return data;
+}
+
+export async function downloadRecordingObject(
+  path: string,
+): Promise<{ arrayBuffer: ArrayBuffer; contentType: string }> {
+  const { data, error } = await getSupabase()
+    .storage.from(RECORDINGS_BUCKET)
+    .download(path);
+  if (error || !data) {
+    throw error ?? new Error("下载录音失败");
+  }
+  return {
+    arrayBuffer: await data.arrayBuffer(),
+    contentType: data.type || "application/octet-stream",
+  };
+}
+
+export async function createRecordingDownloadUrl(
+  path: string,
+): Promise<string> {
+  const { data, error } = await getSupabase()
+    .storage.from(RECORDINGS_BUCKET)
+    .createSignedUrl(path, RECORDING_DOWNLOAD_URL_TTL_SECONDS);
+  if (error || !data) {
+    throw error ?? new Error("生成录音播放地址失败");
+  }
+  return data.signedUrl;
+}
+
+export async function removeRecordingObject(path: string | null): Promise<void> {
+  if (!path) return;
+  await removeStorageObjects([{ bucket: RECORDINGS_BUCKET, path }]);
+}
+
 export const AVATARS_BUCKET = "avatars";
 let avatarsBucketReady: Promise<void> | null = null;
 

@@ -11,7 +11,7 @@ export default function RegisterCompletePage() {
   return (
     <main className="min-h-screen flex flex-col items-center justify-center p-8 bg-slate-50 text-slate-900">
       <h1 className="text-2xl font-bold mb-2">完善注册资料</h1>
-      <p className="text-slate-600 mb-6">最后一步：填写昵称和真实姓名</p>
+      <p className="text-slate-600 mb-6">最后一步：设置你的昵称</p>
       <Suspense
         fallback={<p className="text-slate-500">正在确认邮箱验证状态…</p>}
       >

@@ -1,16 +1,32 @@
 import { NextResponse } from "next/server";
 import { requireApiRoles } from "@/lib/api-auth";
-import { isDbNotConfiguredError } from "@/lib/db";
+import { handlePracticeApiError } from "@/lib/practice/api-errors";
 import {
-  PracticeSessionInputError,
+  PracticeSessionError,
+  createPracticeSession,
+  getLatestDraftSummary,
   isTargetScore,
-  saveCompletedPracticeSession,
 } from "@/lib/practice/sessions";
 
 const MAX_ITEMS = 100;
+const PRACTICE_ROLES = ["student", "teacher", "admin"] as const;
 
+/** 查询当前用户最近的未完成 P1 练习草稿 */
+export async function GET() {
+  const guard = await requireApiRoles([...PRACTICE_ROLES]);
+  if ("response" in guard) return guard.response;
+
+  try {
+    const draft = await getLatestDraftSummary(guard.user.id);
+    return NextResponse.json({ draft });
+  } catch (err) {
+    return handlePracticeApiError(err, "practice sessions GET");
+  }
+}
+
+/** 开始练习：创建 in_progress 场次与逐题作答记录，返回 session_id */
 export async function POST(request: Request) {
-  const guard = await requireApiRoles(["student", "teacher", "admin"]);
+  const guard = await requireApiRoles([...PRACTICE_ROLES]);
   if ("response" in guard) return guard.response;
 
   let body: unknown;
@@ -19,7 +35,6 @@ export async function POST(request: Request) {
   } catch {
     return NextResponse.json({ error: "请求格式不正确" }, { status: 400 });
   }
-
   if (!body || typeof body !== "object") {
     return NextResponse.json({ error: "请求格式不正确" }, { status: 400 });
   }
@@ -43,55 +58,39 @@ export async function POST(request: Request) {
     payload.items.length === 0 ||
     payload.items.length > MAX_ITEMS
   ) {
-    return NextResponse.json(
-      { error: "练习题目列表不正确" },
-      { status: 400 },
-    );
+    return NextResponse.json({ error: "练习题目列表不正确" }, { status: 400 });
   }
 
-  const items: { questionId: string; status: "pending" | "skipped" }[] = [];
+  const questionIds: string[] = [];
   for (const raw of payload.items) {
     if (!raw || typeof raw !== "object") {
       return NextResponse.json({ error: "题目数据不正确" }, { status: 400 });
     }
-    const item = raw as { question_id?: unknown; status?: unknown };
+    const item = raw as { question_id?: unknown };
     if (typeof item.question_id !== "string") {
       return NextResponse.json({ error: "题目 ID 不正确" }, { status: 400 });
     }
-    if (item.status !== "pending" && item.status !== "skipped") {
-      return NextResponse.json(
-        { error: "题目状态不正确" },
-        { status: 400 },
-      );
-    }
-    items.push({ questionId: item.question_id, status: item.status });
+    questionIds.push(item.question_id);
   }
 
   try {
-    const result = await saveCompletedPracticeSession({
+    const result = await createPracticeSession({
       studentId: guard.user.id,
       targetScore: payload.target_score,
-      items,
+      questionIds,
     });
     return NextResponse.json(
       {
         ok: true,
         session_id: result.sessionId,
-        total_questions: result.totalQuestions,
+        total_questions: questionIds.length,
       },
       { status: 201 },
     );
   } catch (err) {
-    if (err instanceof PracticeSessionInputError) {
-      return NextResponse.json({ error: err.message }, { status: 400 });
+    if (err instanceof PracticeSessionError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
     }
-    if (isDbNotConfiguredError(err)) {
-      return NextResponse.json({ error: err.message }, { status: 503 });
-    }
-    console.error("[practice sessions POST]", err);
-    return NextResponse.json(
-      { error: "保存练习记录失败，请稍后再试" },
-      { status: 500 },
-    );
+    return handlePracticeApiError(err, "practice sessions POST");
   }
 }

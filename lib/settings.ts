@@ -38,7 +38,7 @@ export async function getSettingsProfile(
 export async function updateProfileBasicInfo(input: {
   userId: number;
   displayName: string;
-  realName: string;
+  realName: string | null;
 }): Promise<SettingsProfile | null> {
   const db = await getDb();
   const rows = await db<{ id: number }[]>`

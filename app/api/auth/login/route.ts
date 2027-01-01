@@ -39,32 +39,85 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "请求格式不正确" }, { status: 400 });
   }
 
-  const email = normalizeEmail(body.email);
-  const emailError = validateEmail(email);
-  if (emailError) {
-    return NextResponse.json({ error: emailError }, { status: 400 });
+  const rawAccount =
+    typeof body.account === "string"
+      ? body.account.trim()
+      : typeof body.email === "string"
+        ? body.email.trim()
+        : "";
+  if (!rawAccount) {
+    return NextResponse.json(
+      { error: "请填写邮箱或昵称" },
+      { status: 400 },
+    );
+  }
+  if (rawAccount.length > 254) {
+    return NextResponse.json({ error: "账号长度不正确" }, { status: 400 });
+  }
+  const isEmailLogin = rawAccount.includes("@");
+  if (isEmailLogin) {
+    const emailError = validateEmail(rawAccount);
+    if (emailError) {
+      return NextResponse.json({ error: emailError }, { status: 400 });
+    }
   }
   const password = body.password;
   if (typeof password !== "string" || !password) {
-    return NextResponse.json({ error: "请填写邮箱和密码" }, { status: 400 });
+    return NextResponse.json(
+      { error: "请填写密码" },
+      { status: 400 },
+    );
   }
 
   try {
     const db = await getDb();
-    const rows = await db<LoginProfileRow[]>`
-      SELECT p.id, u.username, p.display_name, p.real_name, p.role,
-             p.is_approved, p.is_active, p.email, p.auth_user_id, p.extra
-      FROM profiles p
-      JOIN users u ON u.id = p.id
-      WHERE lower(p.email) = ${email}
-      LIMIT 1
-    `;
-    const profile = rows[0];
-    if (!profile) {
-      return NextResponse.json(
-        { error: "账号不存在，请先注册", code: "account_not_found" },
-        { status: 404 },
-      );
+    let profile: LoginProfileRow | undefined;
+    if (isEmailLogin) {
+      const email = normalizeEmail(rawAccount);
+      const rows = await db<LoginProfileRow[]>`
+        SELECT p.id, u.username, p.display_name, p.real_name, p.role,
+               p.is_approved, p.is_active, p.email, p.auth_user_id, p.extra
+        FROM profiles p
+        JOIN users u ON u.id = p.id
+        WHERE lower(p.email) = ${email}
+        LIMIT 1
+      `;
+      profile = rows[0];
+      if (!profile) {
+        return NextResponse.json(
+          { error: "账号不存在，请先注册", code: "account_not_found" },
+          { status: 404 },
+        );
+      }
+    } else {
+      // 昵称登录：忽略首尾空格与大小写；重名时要求改用邮箱，避免串号
+      const rows = await db<LoginProfileRow[]>`
+        SELECT p.id, u.username, p.display_name, p.real_name, p.role,
+               p.is_approved, p.is_active, p.email, p.auth_user_id, p.extra
+        FROM profiles p
+        JOIN users u ON u.id = p.id
+        WHERE lower(btrim(p.display_name)) = lower(btrim(${rawAccount}))
+        LIMIT 3
+      `;
+      if (rows.length === 0) {
+        return NextResponse.json(
+          {
+            error: "账号不存在，请检查昵称或改用邮箱登录",
+            code: "account_not_found",
+          },
+          { status: 404 },
+        );
+      }
+      if (rows.length > 1) {
+        return NextResponse.json(
+          {
+            error: "该昵称对应多个账号，请使用邮箱登录",
+            code: "nickname_ambiguous",
+          },
+          { status: 409 },
+        );
+      }
+      profile = rows[0];
     }
     if (!profile.auth_user_id || !profile.email) {
       return NextResponse.json(

@@ -5,7 +5,7 @@ import { isValidTargetScore } from "@/lib/practice/types";
 import { updateProfileTargetScore } from "@/lib/settings";
 
 export async function PATCH(request: Request) {
-  const guard = await requireApiRoles(["student"]);
+  const guard = await requireApiRoles(["student", "admin"]);
   if ("response" in guard) return guard.response;
 
   let body: Record<string, unknown>;

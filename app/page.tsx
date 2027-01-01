@@ -56,7 +56,7 @@ export default function Home() {
     setError("");
     setNotice("");
     if (!email.trim() || !password) {
-      setError("请填写邮箱和密码");
+      setError("请填写邮箱或昵称和密码");
       return;
     }
 
@@ -65,7 +65,7 @@ export default function Home() {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim(), password }),
+        body: JSON.stringify({ account: email.trim(), password }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.registrationIncomplete) {
@@ -228,17 +228,20 @@ export default function Home() {
           <form onSubmit={handleLogin} className="space-y-4">
             <div>
               <label htmlFor="loginEmail" className="block text-sm mb-1">
-                邮箱
+                邮箱或昵称
               </label>
               <input
                 id="loginEmail"
-                type="email"
+                type="text"
                 className="w-full border rounded px-3 py-2"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="name@example.com"
-                autoComplete="email"
+                placeholder="name@example.com 或你的昵称"
+                autoComplete="username"
               />
+              <p className="mt-1 text-xs text-slate-400">
+                昵称重名时请使用邮箱登录。
+              </p>
             </div>
             <div>
               <label htmlFor="loginPassword" className="block text-sm mb-1">
@@ -384,7 +387,7 @@ export default function Home() {
               {pending ? "发送验证码中…" : "发送邮箱验证码"}
             </button>
             <p className="text-xs text-slate-500">
-              下一步将向邮箱发送 6 位验证码；验证通过后填写昵称和真实姓名完成注册。
+              下一步将向邮箱发送 6 位验证码；验证通过后设置昵称完成注册。
             </p>
           </form>
         )}

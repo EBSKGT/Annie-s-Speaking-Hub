@@ -27,12 +27,14 @@ export function validateDisplayName(value: unknown): string | null {
   const name = typeof value === "string" ? value.trim() : "";
   if (!name) return "请填写昵称";
   if (name.length > 50) return "昵称不能超过 50 个字";
+  if (name.includes("@")) return "昵称不能包含 @ 符号（用于区分邮箱登录）";
   return null;
 }
 
+/** 真实姓名：可选，仅个人设置中补充，注册阶段不再强制填写 */
 export function validateRealName(value: unknown): string | null {
   const name = typeof value === "string" ? value.trim() : "";
-  if (!name) return "请填写真实姓名";
+  if (!name) return null;
   if (name.length > 50) return "真实姓名不能超过 50 个字";
   return null;
 }

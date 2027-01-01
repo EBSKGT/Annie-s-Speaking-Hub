@@ -148,8 +148,11 @@ export default function SettingsClient({
       setInfoMessage({ tone: "error", text: "请填写昵称" });
       return;
     }
-    if (!realName.trim()) {
-      setInfoMessage({ tone: "error", text: "请填写真实姓名" });
+    if (displayName.includes("@")) {
+      setInfoMessage({
+        tone: "error",
+        text: "昵称不能包含 @ 符号（用于区分邮箱登录）",
+      });
       return;
     }
     setInfoPending(true);
@@ -320,7 +323,15 @@ export default function SettingsClient({
     }
   }
 
-  const isStudent = profile.role === "student";
+  const showTargetScore = profile.role === "student" || profile.role === "admin";
+
+  function stepTargetScore(delta: number) {
+    setTargetScore((prev) => {
+      const next = Math.min(9, Math.max(0, Math.round((prev + delta) * 2) / 2));
+      return next;
+    });
+    setScoreMessage(null);
+  }
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
@@ -329,7 +340,7 @@ export default function SettingsClient({
           <h1 className="text-2xl font-bold">个人设置</h1>
           <p className="mt-1 text-sm text-slate-500">
             管理头像、基本资料、邮箱、密码
-            {isStudent ? "与默认目标分数" : ""}
+            {showTargetScore ? "与默认目标分数" : ""}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -420,14 +431,14 @@ export default function SettingsClient({
           </div>
           <div>
             <label htmlFor="settingsRealName" className="mb-1 block text-sm">
-              真实姓名
+              真实姓名（选填）
             </label>
             <input
               id="settingsRealName"
               value={realName}
               onChange={(e) => setRealName(e.target.value)}
               className="w-full rounded border border-slate-300 px-3 py-2 text-sm"
-              placeholder="用于老师查看作业和班级管理"
+              placeholder="后续班级系统使用，可暂不填写"
             />
           </div>
           {infoMessage && (
@@ -446,7 +457,7 @@ export default function SettingsClient({
       </section>
 
       {/* 目标分数 */}
-      {isStudent && (
+      {showTargetScore && (
         <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-5">
           <h2 className="text-base font-semibold text-slate-800">
             默认目标分数
@@ -454,17 +465,38 @@ export default function SettingsClient({
           <p className="text-sm text-slate-500">
             开始练习时会默认使用这里的分数，也可以在开始前临时调整本次目标分数。
           </p>
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => stepTargetScore(-0.5)}
+              disabled={targetScore <= 0}
+              aria-label="降低 0.5 分"
+              className="h-9 w-9 rounded border border-slate-300 text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+            >
+              −
+            </button>
             <input
               type="range"
               min={0}
               max={9}
               step={0.5}
               value={targetScore}
-              onChange={(e) => setTargetScore(Number(e.target.value))}
+              onChange={(e) => {
+                setTargetScore(Number(e.target.value));
+                setScoreMessage(null);
+              }}
               className="flex-1 accent-blue-600"
               aria-label="默认目标分数"
             />
+            <button
+              type="button"
+              onClick={() => stepTargetScore(0.5)}
+              disabled={targetScore >= 9}
+              aria-label="提高 0.5 分"
+              className="h-9 w-9 rounded border border-slate-300 text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+            >
+              +
+            </button>
             <span className="w-16 text-right text-lg font-semibold text-blue-700">
               {targetScore.toFixed(1)} 分
             </span>

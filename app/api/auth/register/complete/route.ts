@@ -7,10 +7,7 @@ import {
   type Role,
 } from "@/lib/auth";
 import { getDb, isDbNotConfiguredError } from "@/lib/db";
-import {
-  validateDisplayName,
-  validateRealName,
-} from "@/lib/profile-rules";
+import { validateDisplayName } from "@/lib/profile-rules";
 import {
   getPendingProfileByToken,
   REG_COOKIE,
@@ -31,7 +28,7 @@ type CompletedProfileRow = {
   id: number;
   username: string;
   display_name: string;
-  real_name: string;
+  real_name: string | null;
   role: Role;
   email: string | null;
 };
@@ -48,12 +45,7 @@ export async function POST(request: Request) {
   if (displayNameError) {
     return NextResponse.json({ error: displayNameError }, { status: 400 });
   }
-  const realNameError = validateRealName(body.real_name);
-  if (realNameError) {
-    return NextResponse.json({ error: realNameError }, { status: 400 });
-  }
   const displayName = (body.display_name as string).trim();
-  const realName = (body.real_name as string).trim();
 
   const cookieStore = await cookies();
   const regToken = cookieStore.get(REG_COOKIE)?.value ?? "";
@@ -134,7 +126,7 @@ export async function POST(request: Request) {
       const updatedRows = await tx<CompletedProfileRow[]>`
         UPDATE profiles p
         SET display_name = ${displayName},
-            real_name = ${realName},
+            real_name = NULL,
             is_approved = ${locked.role === "student"},
             extra = ${tx.json(cleanExtra)},
             updated_at = now()

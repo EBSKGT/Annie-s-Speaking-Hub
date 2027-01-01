@@ -34,15 +34,9 @@ async function AdminHome() {
         <div className="flex flex-wrap items-center gap-3">
           <Link
             href="/student"
-            className="text-sm rounded bg-blue-600 px-3 py-1.5 text-white hover:bg-blue-700"
-          >
-            进入学生端
-          </Link>
-          <Link
-            href="/student/practice"
             className="text-sm rounded border border-slate-300 px-3 py-1.5 hover:bg-slate-100"
           >
-            学生端练习
+            学生端
           </Link>
           <Link
             href="/teacher/materials"

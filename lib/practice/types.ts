@@ -58,35 +58,18 @@ export type PracticeQueueItem = {
   topicTitle: string;
 };
 
-export type PracticeAnswerStatus = "pending" | "recorded_placeholder" | "skipped";
+export type PracticeSessionStatus = "in_progress" | "completed" | "abandoned";
 
-export type PracticeAnswerDraft = {
-  status: PracticeAnswerStatus;
-  elapsedMs: number;
-};
+export type PracticeAnswerStatus =
+  | "pending"
+  | "recorded"
+  | "transcribed"
+  | "scored"
+  | "skipped";
 
-export type PracticeDraft = {
-  version: 1;
-  part: 1;
-  savedAt: string;
-  targetScore: TargetScore;
-  queue: PracticeQueueItem[];
-  currentIndex: number;
-  answers: PracticeAnswerDraft[];
-};
+export type PracticeScoringStatus = "pending" | "processing" | "done" | "failed";
 
-export type PracticeSessionItemInput = {
-  question_id: string;
-  status: "pending" | "skipped";
-};
-
-export type PracticeSessionSaveInput = {
-  part: 1;
-  target_score: TargetScore;
-  items: PracticeSessionItemInput[];
-};
-
-/** 下一步接入真实评分时使用；本次仅作为占位展示类型 */
+/** 四项评分；pronunciation 待接入音频评测前固定为 null，不伪造分数 */
 export type SpeakingCriteria = {
   fluency_coherence: number | null;
   lexical_resource: number | null;
@@ -97,9 +80,63 @@ export type SpeakingCriteria = {
 export type SpeakingScore = {
   criteria: SpeakingCriteria;
   overall: number | null;
+  /** overall 仅由三项文本可评维度推导，不含发音 */
+  overall_excludes_pronunciation?: boolean;
   strengths: string[];
   weaknesses: string[];
   improved_version: string | null;
+  target_score?: number;
+};
+
+export type PracticeAnswerDetail = {
+  id: string;
+  session_id: string;
+  question_id: string | null;
+  position: number;
+  prompt_snapshot: string;
+  topic_title: string;
+  status: PracticeAnswerStatus;
+  audio_path: string | null;
+  audio_url: string | null;
+  audio_mime: string | null;
+  audio_duration_ms: number | null;
+  audio_size_bytes: number | null;
+  transcript_raw: string | null;
+  transcript_final: string | null;
+  transcript_confirmed: boolean;
+  scoring_status: PracticeScoringStatus;
+  scoring_error: string | null;
+  score: SpeakingScore | null;
+  overall_band: number | null;
+  target_score: number | null;
+  updated_at: string;
+};
+
+export type PracticeSessionInfo = {
+  id: string;
+  status: PracticeSessionStatus;
+  part: 1;
+  target_score: TargetScore;
+  total_questions: number;
+  current_index: number;
+  selected_question_ids: string[];
+  started_at: string;
+  last_activity_at: string;
+  completed_at: string | null;
+};
+
+export type PracticeSessionDetail = {
+  session: PracticeSessionInfo;
+  answers: PracticeAnswerDetail[];
+};
+
+export type PracticeDraftSummary = {
+  id: string;
+  total_questions: number;
+  current_index: number;
+  answered_count: number;
+  target_score: number;
+  last_activity_at: string;
 };
 
 export type RecordingState = "idle" | "recording" | "processing" | "done";
