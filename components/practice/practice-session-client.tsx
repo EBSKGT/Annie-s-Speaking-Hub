@@ -1,7 +1,8 @@
-﻿"use client";
+"use client";
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import SessionReview from "@/components/records/session-review";
 import { apiFetch } from "@/lib/api-client";
 import RecordingPanel from "./recording-panel";
 import ScoreFeedbackPanel from "./score-feedback-panel";
@@ -25,6 +26,11 @@ type BusyAction =
   | "exit";
 
 type PlayState = "idle" | "playing" | "played" | "unsupported";
+
+type ConfigStatus = {
+  stt: { configured: boolean; missing: string[] };
+  ai: { configured: boolean; missing: string[] };
+};
 
 function initialIndexFor(detail: PracticeSessionDetail): number {
   const max = Math.max(0, detail.answers.length - 1);
@@ -53,6 +59,7 @@ export default function PracticeSessionClient({
     const index = initialIndexFor(initialDetail);
     return initialDetail.answers[index]?.transcript_final ?? "";
   });
+  const [configStatus, setConfigStatus] = useState<ConfigStatus | null>(null);
   const [playState, setPlayState] = useState<PlayState>("idle");
   const [playMessage, setPlayMessage] = useState("");
   const [recordingActive, setRecordingActive] = useState(false);
@@ -70,6 +77,22 @@ export default function PracticeSessionClient({
     null;
   const promptText = currentAnswer?.prompt_snapshot ?? "";
 
+  useEffect(() => {
+    let active = true;
+    apiFetch("/api/practice/config-status", { cache: "no-store" })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = await res.json().catch(() => null);
+        if (active && data?.stt && data?.ai) {
+          setConfigStatus(data as ConfigStatus);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
   function stopSpeech() {
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
@@ -85,7 +108,7 @@ export default function PracticeSessionClient({
       typeof SpeechSynthesisUtterance === "undefined"
     ) {
       setPlayState("unsupported");
-      setPlayMessage("当前浏览器不支持语音播放，请直接阅读题目作答。");
+      setPlayMessage("当前浏览器不支持语音播放，请更换浏览器后重试。");
       return;
     }
     window.speechSynthesis.cancel();
@@ -108,8 +131,8 @@ export default function PracticeSessionClient({
       setPlayState("idle");
       setPlayMessage(
         auto
-          ? "自动播放被浏览器拦截，请点击“播放问题”。"
-          : "语音播放失败，请重试或直接作答。",
+          ? "自动播放被浏览器拦截，请点击“播放题目”。"
+          : "语音播放失败，请重试。",
       );
     };
     try {
@@ -117,7 +140,7 @@ export default function PracticeSessionClient({
     } catch {
       utteranceRef.current = null;
       setPlayState("idle");
-      setPlayMessage("语音播放失败，请重试或直接作答。");
+      setPlayMessage("语音播放失败，请重试。");
     }
   }
 
@@ -133,7 +156,6 @@ export default function PracticeSessionClient({
       stopSpeech();
     };
   }, [currentIndex, session.status, session.id, promptText]);
-
 
   // 离开页面：停止语音并释放麦克风（权限在本次练习内复用）
   useEffect(() => {
@@ -383,7 +405,7 @@ export default function PracticeSessionClient({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setActionError(data.error ?? "完成练习失败，请重试");
+        setActionError(data.error ?? "保存记录失败，请重试");
         return;
       }
       stopSpeech();
@@ -393,7 +415,7 @@ export default function PracticeSessionClient({
         completed_at: new Date().toISOString(),
       }));
     } catch {
-      setActionError("网络异常，完成练习失败，请重试");
+      setActionError("网络异常，保存记录失败，请重试");
     } finally {
       setBusy("");
     }
@@ -472,7 +494,11 @@ export default function PracticeSessionClient({
     } catch {
       // 退出时进度保存失败也不阻塞返回，已有草稿仍保留
     }
-    router.push("/student/practice");
+    if (session.mode === "assignment") {
+      router.push("/records/homework/");
+    } else {
+      router.push("/student/practice/");
+    }
   }
 
   function handleRecordingChange(recording: boolean) {
@@ -480,94 +506,54 @@ export default function PracticeSessionClient({
     setRecordingActive(recording);
   }
 
+  const isAssignment = session.mode === "assignment";
+
   // ============================================================
-  // 已完成：只读复盘
+  // 已完成：复盘（可展示题目、口语稿、评分）
   // ============================================================
   if (session.status === "completed") {
-    const scored = answers.filter((answer) => answer.overall_band != null);
-    const average =
-      scored.length > 0
-        ? scored.reduce((sum, answer) => sum + Number(answer.overall_band), 0) /
-          scored.length
-        : null;
     return (
-      <div className="space-y-4">
-        <header className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="text-xl font-bold text-slate-900">练习已完成</h1>
-            <p className="mt-1 text-sm text-slate-500">
-              {userName} · 共 {answers.length} 题 · 目标分数{" "}
-              {session.target_score.toFixed(1)} 分
-              {average != null
-                ? ` · 已评分 ${scored.length} 题 · 三项均分（不含发音）${average.toFixed(1)} 分`
-                : ""}
-            </p>
-          </div>
+      <SessionReview
+        detail={{ session, answers }}
+        title={isAssignment ? "作业已提交" : "练习已完成"}
+        subtitle={isAssignment ? session.assignment_title ?? undefined : userName}
+        backHref={
+          isAssignment && session.assignment_id
+            ? `/records/homework/detail/?id=${session.assignment_id}`
+            : "/student/practice/"
+        }
+        backLabel={isAssignment ? "查看作业记录" : "返回练习首页"}
+        headerExtra={
           <button
             type="button"
-            onClick={() => router.push("/student/practice")}
+            onClick={() =>
+              router.push(
+                isAssignment ? "/records/homework/" : "/records/practice/",
+              )
+            }
             className="rounded border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
           >
-            返回练习首页
+            {isAssignment ? "我的作业记录" : "我的做题记录"}
           </button>
-        </header>
-        <p className="rounded-lg border border-green-200 bg-green-50 px-4 py-2 text-sm text-green-800">
-          本次练习的录音、口语稿与评分已保存到你的练习记录中。
-        </p>
-
-        {answers.map((answer) => (
-          <article
-            key={answer.id}
-            className="space-y-2 rounded-xl border border-slate-200 bg-white p-4"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-              <span>
-                第 {answer.position + 1} 题 · {answer.topic_title || "P1"}
-              </span>
-              <span>
-                {answer.overall_band != null
-                  ? `综合 ${Number(answer.overall_band).toFixed(1)} 分（不含发音）`
-                  : answer.status === "skipped"
-                    ? "已跳过"
-                    : "未评分"}
-              </span>
-            </div>
-            <p className="whitespace-pre-wrap text-sm font-medium text-slate-900">
-              {answer.prompt_snapshot}
-            </p>
-            <div className="whitespace-pre-wrap rounded bg-slate-50 p-3 text-sm text-slate-700">
-              {answer.transcript_final?.trim() || "（未作答 / 未确认口语稿）"}
-            </div>
-            {answer.score?.improved_version && (
-              <div className="whitespace-pre-wrap rounded border border-dashed border-slate-300 p-3 text-sm text-slate-700">
-                <div className="mb-1 text-xs font-medium text-slate-500">
-                  目标分数{" "}
-                  {Number(
-                    answer.score.target_score ??
-                      answer.target_score ??
-                      session.target_score,
-                  ).toFixed(1)}{" "}
-                  分 · 提升稿
-                </div>
-                {answer.score.improved_version}
-              </div>
-            )}
-          </article>
-        ))}
-      </div>
+        }
+      />
     );
   }
 
   if (!currentAnswer) {
     return (
       <div className="space-y-3 rounded-lg border border-slate-200 bg-white p-6 text-center">
-        <p className="text-sm text-slate-600">本次练习没有可作答的题目</p>
+        <p className="text-sm text-slate-600">暂无可作答的题目</p>
         <button
           type="button"
-          onClick={() => router.push("/student/practice")}
+          onClick={() =>
+            router.push(
+              isAssignment ? "/records/homework/" : "/student/practice/",
+            )
+          }
           className="text-sm text-blue-600 hover:underline"
         >
-          返回练习首页
+          返回
         </button>
       </div>
     );
@@ -588,11 +574,10 @@ export default function PracticeSessionClient({
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-lg font-semibold text-slate-900">
-            P1 口语练习
+            {isAssignment ? "口语作业" : "口语练习"}
           </h1>
           <p className="mt-0.5 text-xs text-slate-500">
-            {userName} · 目标分数 {session.target_score.toFixed(1)} 分 ·
-            退出会保存草稿
+            {userName} · 目标分数 {session.target_score.toFixed(1)} 分
           </p>
         </div>
         <button
@@ -600,24 +585,41 @@ export default function PracticeSessionClient({
           onClick={() => setShowExitConfirm(true)}
           className="rounded border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
         >
-          退出练习
+          退出
         </button>
       </header>
+
+      {configStatus &&
+        (!configStatus.stt.configured || !configStatus.ai.configured) && (
+          <div className="space-y-1 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            {!configStatus.stt.configured && (
+              <p>
+                语音转写暂未配置（缺少 {configStatus.stt.missing.join("、")}
+                ），录音后可在下方手动填写口语稿。
+              </p>
+            )}
+            {!configStatus.ai.configured && (
+              <p>
+                AI 评分暂未配置（缺少 {configStatus.ai.missing.join("、")}
+                ），配置后即可评分。
+              </p>
+            )}
+          </div>
+        )}
 
       {showExitConfirm && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
           role="dialog"
           aria-modal="true"
-          aria-label="退出练习确认"
+          aria-label="退出确认"
         >
           <div className="w-full max-w-sm space-y-3 rounded-xl bg-white p-5 shadow-lg">
             <h2 className="text-base font-semibold text-slate-900">
-              确认退出本次练习？
+              确定退出吗？
             </h2>
             <p className="text-sm text-slate-600">
-              退出后当前进度会保存为草稿，可在练习首页点击“继续练习”接着作答；
-              本次练习尚未正式完成。
+              当前进度会保存为草稿，可稍后继续。
             </p>
             <div className="flex justify-end gap-2">
               <button
@@ -626,7 +628,7 @@ export default function PracticeSessionClient({
                 disabled={busy === "exit"}
                 className="rounded border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-60"
               >
-                继续练习
+                继续作答
               </button>
               <button
                 type="button"
@@ -634,7 +636,7 @@ export default function PracticeSessionClient({
                 disabled={busy === "exit"}
                 className="rounded bg-slate-900 px-3 py-1.5 text-sm text-white hover:bg-slate-800 disabled:opacity-60"
               >
-                {busy === "exit" ? "保存草稿中…" : "保存草稿并退出"}
+                {busy === "exit" ? "保存中…" : "保存草稿并退出"}
               </button>
             </div>
           </div>
@@ -656,12 +658,11 @@ export default function PracticeSessionClient({
             }}
           />
         </div>
-        <span className="inline-block rounded bg-blue-50 px-2 py-0.5 text-xs text-blue-700">
-          {currentAnswer.topic_title || "P1"}
-        </span>
-        <h2 className="whitespace-pre-wrap text-base font-semibold leading-relaxed text-slate-900 sm:text-lg">
-          {currentAnswer.prompt_snapshot}
-        </h2>
+        {currentAnswer.topic_title && (
+          <span className="inline-block rounded bg-blue-50 px-2 py-0.5 text-xs text-blue-700">
+            {currentAnswer.topic_title}
+          </span>
+        )}
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -672,14 +673,12 @@ export default function PracticeSessionClient({
             {playState === "playing"
               ? "播放中…"
               : playState === "played"
-                ? "重播问题"
-                : "播放问题"}
+                ? "重播题目"
+                : "播放题目"}
           </button>
         </div>
         {playState === "playing" && (
-          <p className="text-xs text-blue-600">
-            问题播放中，播放结束后再开始录音作答…
-          </p>
+          <p className="text-xs text-blue-600">题目播放中…</p>
         )}
         {playMessage && <p className="text-xs text-slate-500">{playMessage}</p>}
       </section>
@@ -699,9 +698,7 @@ export default function PracticeSessionClient({
 
       <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-slate-800">
-            口语稿（语音转写）
-          </h3>
+          <h3 className="text-sm font-semibold text-slate-800">口语稿</h3>
           {currentAnswer.transcript_confirmed && (
             <span className="rounded bg-green-50 px-2 py-0.5 text-xs text-green-700">
               已确认
@@ -711,7 +708,7 @@ export default function PracticeSessionClient({
 
         {!currentAnswer.audio_path ? (
           <p className="rounded border border-dashed border-slate-300 bg-slate-50 p-3 text-sm text-slate-400">
-            请先完成录音并上传，系统会自动转写口语稿；转写失败时也可以手动填写。
+            完成录音后自动转写，也可手动填写。
           </p>
         ) : (
           <>
@@ -732,7 +729,7 @@ export default function PracticeSessionClient({
                 busy === "score"
               }
               rows={4}
-              placeholder="转写稿会显示在这里，可检查、修改后确认"
+              placeholder="口语稿会显示在这里，可检查、修改后确认"
               className="w-full rounded border border-slate-300 px-3 py-2 text-sm leading-relaxed disabled:bg-slate-50 disabled:text-slate-600"
             />
             <div className="flex flex-wrap items-center gap-2">
@@ -811,7 +808,7 @@ export default function PracticeSessionClient({
         </button>
         {!currentAnswer.transcript_confirmed && (
           <span className="text-xs text-slate-400">
-            确认口语稿后可生成评分与提升稿
+            确认口语稿后可评分
           </span>
         )}
       </div>
@@ -838,9 +835,11 @@ export default function PracticeSessionClient({
           className="rounded-lg bg-slate-900 px-5 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {busy === "complete"
-            ? "正在完成…"
+            ? "正在提交…"
             : currentIndex >= answers.length - 1
-              ? "完成练习"
+              ? isAssignment
+                ? "提交作业"
+                : "完成练习"
               : "下一题"}
         </button>
       </div>

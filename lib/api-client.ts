@@ -35,6 +35,8 @@ const ROUTES: RouteDef[] = [
   { method: "POST", pattern: /^\/api\/settings\/password$/, fn: "account", action: "password" },
   { method: "POST", pattern: /^\/api\/settings\/email$/, fn: "account", action: "email" },
   { method: "POST", pattern: /^\/api\/settings\/avatar$/, fn: "account", action: "avatar" },
+  { method: "PATCH", pattern: /^\/api\/settings\/theme$/, fn: "account", action: "theme" },
+  { method: "POST", pattern: /^\/api\/settings\/delete-account$/, fn: "account", action: "delete_account" },
 
   // admin
   { method: "GET", pattern: /^\/api\/admin\/users$/, fn: "admin", action: "users_list" },
@@ -61,6 +63,8 @@ const ROUTES: RouteDef[] = [
 
   // practice
   { method: "GET", pattern: /^\/api\/practice\/topics$/, fn: "practice", action: "topics" },
+  { method: "GET", pattern: /^\/api\/practice\/config-status$/, fn: "practice", action: "config_status" },
+  { method: "GET", pattern: /^\/api\/records\/practice$/, fn: "practice", action: "history_list" },
   { method: "GET", pattern: /^\/api\/practice\/sessions$/, fn: "practice", action: "session_latest" },
   { method: "POST", pattern: /^\/api\/practice\/sessions$/, fn: "practice", action: "session_create" },
   { method: "POST", pattern: /^\/api\/practice\/sessions\/([^/]+)\/answers\/([^/]+)\/audio$/, fn: "practice", action: "answer_audio", keys: ["id", "answerId"] },
@@ -69,6 +73,23 @@ const ROUTES: RouteDef[] = [
   { method: "POST", pattern: /^\/api\/practice\/sessions\/([^/]+)\/answers\/([^/]+)\/score$/, fn: "practice-score", action: "score", keys: ["id", "answerId"] },
   { method: "GET", pattern: /^\/api\/practice\/sessions\/([^/]+)$/, fn: "practice", action: "session_detail", keys: ["id"] },
   { method: "PATCH", pattern: /^\/api\/practice\/sessions\/([^/]+)$/, fn: "practice", action: "session_update", keys: ["id"] },
+
+  // classes / oral homework
+  { method: "GET", pattern: /^\/api\/classes$/, fn: "classes", action: "class_list" },
+  { method: "POST", pattern: /^\/api\/classes$/, fn: "classes", action: "class_create" },
+  { method: "POST", pattern: /^\/api\/classes\/avatar$/, fn: "classes", action: "class_avatar" },
+  { method: "POST", pattern: /^\/api\/classes\/join$/, fn: "classes", action: "class_join" },
+  { method: "GET", pattern: /^\/api\/classes\/available-topics$/, fn: "classes", action: "available_topics" },
+  { method: "GET", pattern: /^\/api\/student\/classes$/, fn: "classes", action: "student_class_list" },
+  { method: "POST", pattern: /^\/api\/classes\/([^/]+)\/assignments$/, fn: "classes", action: "assignment_create", keys: ["id"] },
+  { method: "GET", pattern: /^\/api\/classes\/([^/]+)$/, fn: "classes", action: "class_detail", keys: ["id"] },
+  { method: "PATCH", pattern: /^\/api\/classes\/([^/]+)$/, fn: "classes", action: "class_update", keys: ["id"] },
+  { method: "GET", pattern: /^\/api\/assignments\/([^/]+)$/, fn: "classes", action: "assignment_detail", keys: ["id"] },
+  { method: "POST", pattern: /^\/api\/assignments\/([^/]+)\/start$/, fn: "classes", action: "homework_start", keys: ["id"] },
+  { method: "GET", pattern: /^\/api\/homework$/, fn: "classes", action: "homework_list" },
+  { method: "GET", pattern: /^\/api\/homework\/([^/]+)$/, fn: "classes", action: "homework_detail", keys: ["id"] },
+  { method: "GET", pattern: /^\/api\/submissions\/([^/]+)$/, fn: "classes", action: "submission_detail", keys: ["id"] },
+  { method: "POST", pattern: /^\/api\/submissions\/([^/]+)\/review$/, fn: "classes", action: "submission_review", keys: ["id"] },
 ];
 
 function jsonError(status: number, message: string): Response {

@@ -186,10 +186,7 @@ export default function RecordingPanel({
   return (
     <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold text-slate-800">录音作答</h3>
-        <span className="text-xs text-slate-400">
-          同一场练习只需授权一次麦克风
-        </span>
+        <h3 className="text-sm font-semibold text-slate-800">录音</h3>
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -228,7 +225,7 @@ export default function RecordingPanel({
           {!uploading &&
             !transcribing &&
             phase === "idle" &&
-            (hasRecording ? "已录制，可回听或重新录音" : "准备好后点击开始录音")}
+            (hasRecording ? "已录制，可回听或重新录音" : "点击开始录音")}
         </span>
       </div>
 

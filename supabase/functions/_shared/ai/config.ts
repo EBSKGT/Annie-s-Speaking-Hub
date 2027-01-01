@@ -12,6 +12,14 @@ export class AiConfigError extends Error {
   }
 }
 
+export function getAiMissingEnv(): string[] {
+  const missing: string[] = [];
+  if (!Deno.env.get("AI_API_KEY")?.trim()) missing.push("AI_API_KEY");
+  if (!Deno.env.get("AI_BASE_URL")?.trim()) missing.push("AI_BASE_URL");
+  if (!Deno.env.get("AI_MODEL")?.trim()) missing.push("AI_MODEL");
+  return missing;
+}
+
 /** 读取服务端 AI 配置；未配置时返回可直接展示的错误文案 */
 export function getAiConfigStatus(): {
   config: AiConfig | null;
@@ -22,17 +30,14 @@ export function getAiConfigStatus(): {
   const model = Deno.env.get("AI_MODEL")?.trim() ?? "";
   const provider = Deno.env.get("AI_PROVIDER")?.trim() || "openai-compatible";
 
-  const missing: string[] = [];
-  if (!apiKey) missing.push("AI_API_KEY");
-  if (!baseUrl) missing.push("AI_BASE_URL");
-  if (!model) missing.push("AI_MODEL");
+  const missing = getAiMissingEnv();
 
   if (missing.length > 0) {
     return {
       config: null,
-      error: `AI 服务未配置：请在 .env.local 中设置 ${missing.join(
+      error: `AI 服务未配置：缺少 ${missing.join(
         "、",
-      )}（参考 .env.example），保存后重启开发服务再试。`,
+      )}。请在 Supabase Edge Functions Secrets 中配置后重试。`,
     };
   }
 

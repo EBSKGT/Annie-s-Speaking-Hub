@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import LogoutButton from "@/components/logout-button";
+import UserMenu from "@/components/user-menu";
 import MaterialsManager, {
   type SeasonValue,
 } from "@/components/teacher/materials-manager";
@@ -70,20 +70,13 @@ function MaterialsHome() {
   return (
     <div className="max-w-5xl mx-auto space-y-6">
       <div className="flex items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 text-sm text-slate-500 mb-1">
-            <Link href="/teacher" className="hover:underline">
-              老师端
-            </Link>
-            <span>/</span>
-            <span>材料池</span>
-          </div>
-          <h1 className="text-2xl font-bold">材料池 · P1 题库</h1>
-          <p className="text-sm text-slate-500">
-            集中存放题目原始文件，支持批量上传并按文件标注题型与内容标签；后续可对单个文件执行解析与拆分。
-          </p>
+        <div className="flex items-center gap-3">
+          <Link href="/teacher" className="text-sm text-blue-600 hover:underline">
+            ← 返回
+          </Link>
+          <h1 className="text-2xl font-bold">材料池</h1>
         </div>
-        <LogoutButton />
+        <UserMenu />
       </div>
 
       {error && (

@@ -1,36 +1,41 @@
 "use client";
 
 import Link from "next/link";
-import LogoutButton from "@/components/logout-button";
+import UserMenu from "@/components/user-menu";
 import { RequireAuth } from "@/lib/auth-client";
 
 export default function TeacherPage() {
   return (
-    <main className="min-h-screen p-8 bg-slate-50 text-slate-900">
+    <main className="min-h-screen bg-slate-50 p-4 text-slate-900 sm:p-8">
       <RequireAuth roles={["teacher", "admin"]}>
-        {(user) => (
-          <div className="max-w-2xl mx-auto space-y-4">
-            <div className="flex items-center justify-between">
-              <h1 className="text-2xl font-bold">老师端 · {user.display_name}</h1>
-              <div className="flex items-center gap-2">
-                <Link
-                  href="/settings"
-                  className="rounded border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
-                >
-                  个人设置
-                </Link>
-                <LogoutButton />
-              </div>
+        {() => (
+          <div className="mx-auto max-w-2xl space-y-6">
+            <div className="flex items-center justify-between gap-3">
+              <h1 className="text-2xl font-bold">教学管理</h1>
+              <UserMenu />
             </div>
-            <p className="text-slate-600">
-              这里以后显示布置作业和查看提交。
-            </p>
-            <div className="flex gap-3 pt-2">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Link
+                href="/teacher/classes"
+                className="block rounded-xl border border-blue-200 bg-white p-5 shadow-sm transition hover:border-blue-400 hover:shadow"
+              >
+                <div className="text-lg font-semibold text-slate-900">
+                  班级与作业
+                </div>
+                <p className="mt-4 text-sm font-medium text-blue-600">
+                  进入 →
+                </p>
+              </Link>
               <Link
                 href="/teacher/materials"
-                className="rounded bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-700"
+                className="block rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-blue-400 hover:shadow"
               >
-                进入材料池
+                <div className="text-lg font-semibold text-slate-900">
+                  材料池
+                </div>
+                <p className="mt-4 text-sm font-medium text-blue-600">
+                  进入 →
+                </p>
               </Link>
             </div>
           </div>

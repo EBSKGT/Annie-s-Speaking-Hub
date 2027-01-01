@@ -18,6 +18,14 @@ export class SttRequestError extends Error {
   }
 }
 
+export function getSttMissingEnv(): string[] {
+  const missing: string[] = [];
+  if (!Deno.env.get("STT_API_KEY")?.trim()) missing.push("STT_API_KEY");
+  if (!Deno.env.get("STT_BASE_URL")?.trim()) missing.push("STT_BASE_URL");
+  if (!Deno.env.get("STT_MODEL")?.trim()) missing.push("STT_MODEL");
+  return missing;
+}
+
 /** 读取服务端语音转写（STT）配置；未配置时返回可直接展示的提示 */
 export function getSttConfigStatus(): {
   config: SttConfig | null;
@@ -26,16 +34,13 @@ export function getSttConfigStatus(): {
   const apiKey = Deno.env.get("STT_API_KEY")?.trim() ?? "";
   const baseUrl = Deno.env.get("STT_BASE_URL")?.trim() ?? "";
   const model = Deno.env.get("STT_MODEL")?.trim() ?? "";
-  const missing: string[] = [];
-  if (!apiKey) missing.push("STT_API_KEY");
-  if (!baseUrl) missing.push("STT_BASE_URL");
-  if (!model) missing.push("STT_MODEL");
+  const missing = getSttMissingEnv();
   if (missing.length > 0) {
     return {
       config: null,
-      error: `语音转写服务未配置：请在 .env.local 中设置 ${missing.join(
+      error: `语音转写服务未配置：缺少 ${missing.join(
         "、",
-      )}（OpenAI 兼容的 /audio/transcriptions 接口，如硅基流动 FunAudioLLM/SenseVoiceSmall 或 DashScope 兼容模式 paraformer-v2），保存后重启开发服务再试。`,
+      )}。请在 Supabase Edge Functions Secrets 中配置后重试；未配置期间可在录音上传后手动填写口语稿。`,
     };
   }
   return { config: { apiKey, baseUrl, model }, error: null };

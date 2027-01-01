@@ -17,6 +17,7 @@ export type AuthUser = {
   avatar_url: string | null;
   auth_user_id: string | null;
   target_score: number | null;
+  theme: string;
   extra: unknown;
 };
 
@@ -35,7 +36,8 @@ export async function getAuthUser(req: Request): Promise<AuthUser | null> {
   const rows = await db<AuthUser[]>`
     SELECT p.id, u.username, p.display_name, p.real_name, p.role,
            p.is_approved, p.is_active, p.class_id, p.email, p.avatar_url,
-           p.auth_user_id, p.target_score::float8 AS target_score, p.extra
+           p.auth_user_id, p.target_score::float8 AS target_score,
+           COALESCE(p.theme, 'blue-pink') AS theme, p.extra
     FROM profiles p
     JOIN users u ON u.id = p.id
     WHERE p.auth_user_id = ${data.user.id}

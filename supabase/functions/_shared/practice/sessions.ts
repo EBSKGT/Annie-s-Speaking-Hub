@@ -9,6 +9,7 @@ import {
   type PracticeAnswerDetail,
   type PracticeAnswerStatus,
   type PracticeDraftSummary,
+  type PracticeHistoryItem,
   type PracticeScoringStatus,
   type PracticeSessionDetail,
   type PracticeSessionInfo,
@@ -35,6 +36,10 @@ type SessionRow = {
   id: string;
   student_id: number;
   part: number;
+  mode: "free" | "assignment";
+  assignment_id: string | null;
+  assignment_title: string | null;
+  assignment_direction: string | null;
   status: PracticeSessionStatus;
   total_questions: number;
   selected_question_ids: string[];
@@ -43,6 +48,13 @@ type SessionRow = {
   last_activity_at: Date | string;
   completed_at: Date | string | null;
   extra: unknown;
+};
+
+type SessionSelectRow = Omit<SessionRow, "student_id" | "assignment_id" | "assignment_title" | "assignment_direction"> & {
+  student_id: number;
+  assignment_id: string | null;
+  assignment_title: string | null;
+  assignment_direction: string | null;
 };
 
 type AnswerRow = {
@@ -90,7 +102,7 @@ function extractCurrentIndex(extra: unknown, totalQuestions: number): number {
   return Math.min(raw, max);
 }
 
-function mapSession(row: SessionRow): PracticeSessionInfo {
+function mapSession(row: SessionSelectRow): PracticeSessionInfo {
   const targetScore = isValidTargetScore(row.target_score)
     ? row.target_score
     : 6.5;
@@ -98,6 +110,10 @@ function mapSession(row: SessionRow): PracticeSessionInfo {
     id: row.id,
     status: row.status,
     part: 1,
+    mode: row.mode === "assignment" ? "assignment" : "free",
+    assignment_id: row.assignment_id ?? null,
+    assignment_title: row.assignment_title ?? null,
+    assignment_direction: row.assignment_direction ?? null,
     target_score: targetScore,
     total_questions: row.total_questions,
     current_index: extractCurrentIndex(row.extra, row.total_questions),
@@ -145,7 +161,7 @@ async function withAudioUrl(row: AnswerRow): Promise<PracticeAnswerDetail> {
   };
 }
 
-/** 创建进行中的 P1 练习场次（草稿），同时把该用户旧的进行中场次标记为已放弃 */
+/** 创建进行中的自由练习 P1 场次（草稿），同时把该用户旧的自由练习草稿标记为已放弃 */
 export async function createPracticeSession(input: {
   studentId: number;
   targetScore: TargetScore;
@@ -185,6 +201,7 @@ export async function createPracticeSession(input: {
       SET status = 'abandoned', last_activity_at = now(), updated_at = now()
       WHERE student_id = ${studentId}
         AND part = 1
+        AND mode = 'free'
         AND status = 'in_progress'
     `;
 
@@ -221,18 +238,168 @@ export async function createPracticeSession(input: {
   });
 }
 
-export async function getPracticeSessionDetail(
+type AssignmentStartRow = {
+  id: string;
+  class_id: string;
+  title: string;
+  part: number;
+  direction: string;
+  status: string;
+  due_at: Date | string | null;
+  question_ids: string[];
+  total_questions: number;
+  profile_target_score: number | null;
+};
+
+/**
+ * 作业作答：服务端按老师布置的固定题目创建会话（复用 practice_sessions/practice_answers）。
+ * 同一作业存在进行中的草稿时直接返回该草稿，便于学生继续作答。
+ */
+export async function createAssignmentSession(input: {
+  studentId: number;
+  assignmentId: string;
+  targetScore?: TargetScore;
+}): Promise<{ sessionId: string }> {
+  if (!isUuid(input.assignmentId)) {
+    throw new PracticeSessionError("作业不存在", 404);
+  }
+  const db = await getDb();
+  return db.begin(async (tx) => {
+    const assignmentRows = await tx<AssignmentStartRow[]>`
+      SELECT a.id, a.class_id, a.title, a.part, a.direction, a.status,
+             a.due_at, a.question_ids, a.total_questions,
+             p.target_score::float8 AS profile_target_score
+      FROM assignments a
+      JOIN class_members cm
+        ON cm.class_id = a.class_id
+       AND cm.student_id = ${input.studentId}
+      JOIN profiles p ON p.id = ${input.studentId}
+      WHERE a.id = ${input.assignmentId}
+        AND a.status = 'published'
+      LIMIT 1
+    `;
+    const assignment = assignmentRows[0];
+    if (!assignment) {
+      throw new PracticeSessionError("作业不存在或你未加入该班级", 404);
+    }
+    if (
+      assignment.due_at &&
+      new Date(assignment.due_at).getTime() < Date.now()
+    ) {
+      throw new PracticeSessionError("作业已截止，无法开始作答", 409);
+    }
+
+    const existingRows = await tx<{ id: string }[]>`
+      SELECT id FROM practice_sessions
+      WHERE student_id = ${input.studentId}
+        AND assignment_id = ${input.assignmentId}
+        AND status = 'in_progress'
+      ORDER BY last_activity_at DESC
+      LIMIT 1
+    `;
+    if (existingRows[0]) {
+      return { sessionId: existingRows[0].id };
+    }
+
+    let questionIds = Array.isArray(assignment.question_ids)
+      ? assignment.question_ids
+      : [];
+    if (questionIds.length === 0) {
+      const linkRows = await tx<{ question_id: string }[]>`
+        SELECT question_id FROM assignment_questions
+        WHERE assignment_id = ${input.assignmentId}
+        ORDER BY order_index ASC
+      `;
+      questionIds = linkRows.map((row) => row.question_id);
+    }
+    if (questionIds.length === 0) {
+      throw new PracticeSessionError("作业暂无可用题目，请联系老师", 409);
+    }
+
+    const questionRows = await tx<{ id: string; question_text: string }[]>`
+      SELECT q.id, btrim(q.question_text) AS question_text
+      FROM questions q
+      WHERE q.id = ANY(${questionIds}::uuid[])
+        AND q.question_text IS NOT NULL
+        AND btrim(q.question_text) <> ''
+    `;
+    const questionMap = new Map(
+      questionRows.map((row) => [row.id, row.question_text]),
+    );
+    const orderedIds = questionIds.filter((id) => questionMap.has(id));
+    if (orderedIds.length === 0) {
+      throw new PracticeSessionError("作业题目无效，请联系老师", 409);
+    }
+
+    const profileScore = assignment.profile_target_score;
+    const targetScore: TargetScore = isValidTargetScore(input.targetScore)
+      ? input.targetScore
+      : typeof profileScore === "number" && isValidTargetScore(profileScore)
+        ? profileScore
+        : 6.5;
+
+    await tx`
+      UPDATE practice_sessions
+      SET status = 'abandoned', last_activity_at = now(), updated_at = now()
+      WHERE student_id = ${input.studentId}
+        AND assignment_id = ${input.assignmentId}
+        AND status = 'in_progress'
+    `;
+
+    const sessionRows = await tx<{ id: string }[]>`
+      INSERT INTO practice_sessions (
+        student_id, assignment_id, part, mode, status, total_questions,
+        selected_question_ids, target_score, last_activity_at, extra
+      )
+      VALUES (
+        ${input.studentId}, ${input.assignmentId}, ${assignment.part === 2 ? 2 : assignment.part === 3 ? 3 : 1},
+        'assignment', 'in_progress', ${orderedIds.length},
+        ${orderedIds}::uuid[], ${targetScore}, now(),
+        ${tx.json({
+          source: "assignment_session",
+          current_index: 0,
+          assignment_title: assignment.title,
+          direction: assignment.direction,
+        })}
+      )
+      RETURNING id
+    `;
+    const sessionId = sessionRows[0].id;
+
+    for (let position = 0; position < orderedIds.length; position += 1) {
+      const questionId = orderedIds[position];
+      const promptSnapshot = questionMap.get(questionId)!;
+      await tx`
+        INSERT INTO practice_answers (
+          session_id, question_id, position, prompt_snapshot, status,
+          scoring_status, target_score
+        )
+        VALUES (
+          ${sessionId}, ${questionId}, ${position}, ${promptSnapshot},
+          'pending', 'pending', ${targetScore}
+        )
+      `;
+    }
+
+    return { sessionId };
+  });
+}
+
+async function loadSessionDetail(
   sessionId: string,
-  userId: number,
+  studentId: number,
 ): Promise<PracticeSessionDetail | null> {
   if (!isUuid(sessionId)) return null;
   const db = await getDb();
-  const sessionRows = await db<SessionRow[]>`
-    SELECT id, student_id, part, status, total_questions,
-           selected_question_ids, target_score::float8 AS target_score,
-           started_at, last_activity_at, completed_at, extra
-    FROM practice_sessions
-    WHERE id = ${sessionId} AND student_id = ${userId}
+  const sessionRows = await db<SessionSelectRow[]>`
+    SELECT s.id, s.student_id, s.part, s.mode, s.assignment_id,
+           a.title AS assignment_title, a.direction AS assignment_direction,
+           s.status, s.total_questions, s.selected_question_ids,
+           s.target_score::float8 AS target_score,
+           s.started_at, s.last_activity_at, s.completed_at, s.extra
+    FROM practice_sessions s
+    LEFT JOIN assignments a ON a.id = s.assignment_id
+    WHERE s.id = ${sessionId} AND s.student_id = ${studentId}
     LIMIT 1
   `;
   const sessionRow = sessionRows[0];
@@ -263,6 +430,21 @@ export async function getPracticeSessionDetail(
   };
 }
 
+export async function getPracticeSessionDetail(
+  sessionId: string,
+  userId: number,
+): Promise<PracticeSessionDetail | null> {
+  return loadSessionDetail(sessionId, userId);
+}
+
+/** 老师/管理员查看学生作答详情时使用（权限由调用方校验班级归属） */
+export async function getPracticeSessionDetailForStudent(
+  sessionId: string,
+  studentId: number,
+): Promise<PracticeSessionDetail | null> {
+  return loadSessionDetail(sessionId, studentId);
+}
+
 export async function getLatestDraftSummary(
   userId: number,
 ): Promise<PracticeDraftSummary | null> {
@@ -288,6 +470,7 @@ export async function getLatestDraftSummary(
     FROM practice_sessions s
     WHERE s.student_id = ${userId}
       AND s.part = 1
+      AND s.mode = 'free'
       AND s.status = 'in_progress'
     ORDER BY s.last_activity_at DESC
     LIMIT 1
@@ -305,6 +488,85 @@ export async function getLatestDraftSummary(
   };
 }
 
+/** 已完成做题记录（含自由练习与作业作答） */
+export async function listPracticeHistory(
+  userId: number,
+): Promise<PracticeHistoryItem[]> {
+  const db = await getDb();
+  const rows = await db<
+    {
+      id: string;
+      mode: string;
+      assignment_id: string | null;
+      assignment_title: string | null;
+      direction: string | null;
+      target_score: number;
+      total_questions: number;
+      started_at: Date | string;
+      completed_at: Date | string | null;
+      answered_count: number;
+      scored_count: number;
+      average_band: number | null;
+      topic_titles: string[] | null;
+    }[]
+  >`
+    SELECT s.id, s.mode, s.assignment_id,
+           a.title AS assignment_title,
+           a.direction,
+           s.target_score::float8 AS target_score,
+           s.total_questions,
+           s.started_at, s.completed_at,
+           COALESCE((
+             SELECT COUNT(*)::int FROM practice_answers pa
+             WHERE pa.session_id = s.id
+               AND pa.status IN ('recorded', 'transcribed', 'scored')
+           ), 0) AS answered_count,
+           COALESCE((
+             SELECT COUNT(*)::int FROM practice_answers pa
+             WHERE pa.session_id = s.id AND pa.score IS NOT NULL
+           ), 0) AS scored_count,
+           (
+             SELECT round(AVG(pa.overall_band)::numeric, 1)::float8
+             FROM practice_answers pa
+             WHERE pa.session_id = s.id AND pa.overall_band IS NOT NULL
+           ) AS average_band,
+           (
+             SELECT array_agg(DISTINCT t.title)
+             FROM practice_answers pa
+             JOIN questions q ON q.id = pa.question_id
+             JOIN topics t ON t.id = q.topic_id
+             WHERE pa.session_id = s.id
+           ) AS topic_titles
+    FROM practice_sessions s
+    LEFT JOIN assignments a ON a.id = s.assignment_id
+    WHERE s.student_id = ${userId}
+      AND s.status = 'completed'
+    ORDER BY COALESCE(s.completed_at, s.updated_at) DESC
+    LIMIT 200
+  `;
+  return rows.map((row) => ({
+    id: row.id,
+    mode: row.mode === "assignment" ? "assignment" : "free",
+    assignment_id: row.assignment_id,
+    assignment_title: row.assignment_title,
+    direction: row.direction,
+    target_score:
+      typeof row.target_score === "number" ? row.target_score : 6.5,
+    total_questions: row.total_questions,
+    started_at: toIso(row.started_at) ?? "",
+    completed_at: toIso(row.completed_at),
+    answered_count: Number(row.answered_count),
+    scored_count: Number(row.scored_count),
+    average_band:
+      row.average_band === null || row.average_band === undefined
+        ? null
+        : Number(row.average_band),
+    topic_titles: Array.isArray(row.topic_titles)
+      ? row.topic_titles.filter((title): title is string => Boolean(title))
+      : [],
+  }));
+}
+
 async function requireOwnedSession(
   userId: number,
   sessionId: string,
@@ -313,17 +575,20 @@ async function requireOwnedSession(
     throw new PracticeSessionError("练习不存在", 404);
   }
   const db = await getDb();
-  const rows = await db<SessionRow[]>`
-    SELECT id, student_id, part, status, total_questions,
-           selected_question_ids, target_score::float8 AS target_score,
-           started_at, last_activity_at, completed_at, extra
-    FROM practice_sessions
-    WHERE id = ${sessionId} AND student_id = ${userId}
+  const rows = await db<SessionSelectRow[]>`
+    SELECT s.id, s.student_id, s.part, s.mode, s.assignment_id,
+           a.title AS assignment_title, a.direction AS assignment_direction,
+           s.status, s.total_questions, s.selected_question_ids,
+           s.target_score::float8 AS target_score,
+           s.started_at, s.last_activity_at, s.completed_at, s.extra
+    FROM practice_sessions s
+    LEFT JOIN assignments a ON a.id = s.assignment_id
+    WHERE s.id = ${sessionId} AND s.student_id = ${userId}
     LIMIT 1
   `;
   const row = rows[0];
   if (!row) throw new PracticeSessionError("练习不存在或无权访问", 404);
-  return row;
+  return row as unknown as SessionRow;
 }
 
 export async function updateSessionProgress(input: {
@@ -336,7 +601,10 @@ export async function updateSessionProgress(input: {
     return;
   }
   const total = Math.max(0, session.total_questions);
-  const index = Math.min(Math.max(0, Math.floor(input.currentIndex)), Math.max(0, total - 1));
+  const index = Math.min(
+    Math.max(0, Math.floor(input.currentIndex)),
+    Math.max(0, total - 1),
+  );
   const db = await getDb();
   await db`
     UPDATE practice_sessions
@@ -356,14 +624,32 @@ export async function completePracticeSession(input: {
     throw new PracticeSessionError("该练习已放弃，无法完成", 409);
   }
   const db = await getDb();
-  await db`
-    UPDATE practice_sessions
-    SET status = 'completed',
-        completed_at = COALESCE(completed_at, now()),
-        last_activity_at = now(),
-        updated_at = now()
-    WHERE id = ${session.id} AND student_id = ${input.userId}
-  `;
+  await db.begin(async (tx) => {
+    await tx`
+      UPDATE practice_sessions
+      SET status = 'completed',
+          completed_at = COALESCE(completed_at, now()),
+          last_activity_at = now(),
+          updated_at = now()
+      WHERE id = ${session.id} AND student_id = ${input.userId}
+    `;
+    if (session.assignment_id) {
+      await tx`
+        INSERT INTO assignment_submissions (
+          assignment_id, student_id, session_id, status, submitted_at, updated_at
+        )
+        VALUES (
+          ${session.assignment_id}, ${input.userId}, ${session.id},
+          'submitted', now(), now()
+        )
+        ON CONFLICT (assignment_id, student_id) DO UPDATE SET
+          session_id = EXCLUDED.session_id,
+          status = 'submitted',
+          submitted_at = now(),
+          updated_at = now()
+      `;
+    }
+  });
 }
 
 export async function abandonPracticeSession(input: {

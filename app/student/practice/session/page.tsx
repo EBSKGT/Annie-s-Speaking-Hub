@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import PracticeSessionClient from "@/components/practice/practice-session-client";
+import UserMenu from "@/components/user-menu";
 import { apiFetch } from "@/lib/api-client";
 import { RequireAuth, type AuthUser } from "@/lib/auth-client";
 import type { PracticeSessionDetail } from "@/lib/practice/types";
@@ -23,15 +24,13 @@ function SessionLoader({ id, user }: { id: string; user: AuthUser }) {
           return;
         }
         if (!res.ok) {
-          throw new Error(data.error ?? "加载练习失败，请稍后重试");
+          throw new Error(data.error ?? "加载失败，请稍后重试");
         }
         if (active) setDetail(data as PracticeSessionDetail);
       })
       .catch((err) => {
         if (active) {
-          setError(
-            err instanceof Error ? err.message : "加载练习失败，请稍后重试",
-          );
+          setError(err instanceof Error ? err.message : "加载失败，请稍后重试");
         }
       });
     return () => {
@@ -47,7 +46,7 @@ function SessionLoader({ id, user }: { id: string; user: AuthUser }) {
           href="/student/practice"
           className="text-sm text-blue-600 hover:underline"
         >
-          返回练习首页
+          返回
         </Link>
       </div>
     );
@@ -61,36 +60,18 @@ function SessionLoader({ id, user }: { id: string; user: AuthUser }) {
           href="/student/practice"
           className="text-sm text-blue-600 hover:underline"
         >
-          返回练习首页
+          返回
         </Link>
       </div>
     );
   }
 
   if (!detail) {
-    return <p className="text-slate-500">正在加载练习…</p>;
+    return <p className="text-slate-500">正在加载…</p>;
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
-      {user.role === "admin" && (
-        <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          <p className="font-medium">
-            管理员视角：当前正在以管理员身份体验学生端练习
-          </p>
-          <p className="mt-1 text-xs text-amber-800">
-            本次练习记录保存在管理员本人名下，不会写入学生数据。
-            <Link href="/admin" className="ml-1 underline">
-              返回管理后台
-            </Link>
-          </p>
-        </div>
-      )}
-      <PracticeSessionClient
-        userName={user.display_name}
-        initialDetail={detail}
-      />
-    </div>
+    <PracticeSessionClient userName={user.display_name} initialDetail={detail} />
   );
 }
 
@@ -109,7 +90,7 @@ function SessionView() {
               href="/student/practice"
               className="text-sm text-blue-600 hover:underline"
             >
-              返回练习首页
+              返回
             </Link>
           </div>
         )
@@ -121,9 +102,14 @@ function SessionView() {
 export default function PracticeSessionPage() {
   return (
     <main className="min-h-screen bg-slate-50 p-4 text-slate-900 sm:p-8">
-      <Suspense fallback={<p className="text-slate-500">正在加载练习…</p>}>
-        <SessionView />
-      </Suspense>
+      <div className="mx-auto max-w-3xl space-y-4">
+        <div className="flex justify-end">
+          <UserMenu />
+        </div>
+        <Suspense fallback={<p className="text-slate-500">正在加载…</p>}>
+          <SessionView />
+        </Suspense>
+      </div>
     </main>
   );
 }

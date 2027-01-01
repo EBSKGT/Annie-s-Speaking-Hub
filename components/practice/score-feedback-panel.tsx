@@ -28,9 +28,6 @@ export default function ScoreFeedbackPanel({
     <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold text-slate-800">AI 评分与反馈</h3>
-        <span className="text-xs text-slate-400">
-          当前为文本评测：发音待接入音频评测
-        </span>
       </div>
 
       {scoringError && (
@@ -63,9 +60,7 @@ export default function ScoreFeedbackPanel({
       </div>
 
       <div className="rounded border border-slate-200 bg-slate-50 px-3 py-2">
-        <div className="text-xs text-slate-500">
-          综合评分（由流利度、词汇、语法三项推导，不含发音）
-        </div>
+        <div className="text-xs text-slate-500">综合评分（不含发音）</div>
         <div className="mt-1 text-lg font-semibold text-blue-700">
           {processing ? "评分中…" : score?.overall != null ? `${score.overall.toFixed(1)} 分` : "—"}
         </div>
@@ -81,9 +76,7 @@ export default function ScoreFeedbackPanel({
               ))}
             </ul>
           ) : (
-            <p className="mt-1 text-xs text-slate-400">
-              确认口语稿并完成 AI 评分后显示。
-            </p>
+            <p className="mt-1 text-xs text-slate-400">暂无</p>
           )}
         </div>
         <div className="rounded border border-slate-200 p-3">
@@ -95,9 +88,7 @@ export default function ScoreFeedbackPanel({
               ))}
             </ul>
           ) : (
-            <p className="mt-1 text-xs text-slate-400">
-              确认口语稿并完成 AI 评分后显示。
-            </p>
+            <p className="mt-1 text-xs text-slate-400">暂无</p>
           )}
         </div>
       </div>
@@ -111,9 +102,7 @@ export default function ScoreFeedbackPanel({
             {score.improved_version}
           </p>
         ) : (
-          <p className="mt-1 text-xs text-slate-400">
-            按本次目标分数生成高分修改/提升版，评分完成后显示。
-          </p>
+          <p className="mt-1 text-xs text-slate-400">暂无</p>
         )}
       </div>
     </section>

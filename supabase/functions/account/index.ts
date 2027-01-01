@@ -13,12 +13,15 @@ import {
 import {
   getProfileEmailBinding,
   getSettingsProfile,
+  isValidTheme,
   updateProfileAvatarUrl,
   updateProfileBasicInfo,
   updateProfileEmailByAuthUserId,
   updateProfileTargetScore,
+  updateProfileTheme,
 } from "../_shared/settings.ts";
 import {
+  getServerAuthAdminClient,
   getServerAuthClient,
   isAuthConfigError,
   mapAuthError,
@@ -26,6 +29,8 @@ import {
 import {
   isStorageNotConfiguredError,
   removeAvatarObjectByUrl,
+  removeClassBadgeByUrl,
+  removeRecordingObject,
   uploadAvatarObject,
 } from "../_shared/supabase/storage.ts";
 
@@ -93,6 +98,140 @@ const handlers: Record<string, Handler> = {
       }
       console.error("[settings target-score PATCH]", err);
       return fail("保存目标分数失败，请稍后再试", 500);
+    }
+  },
+
+  theme: async (payload, ctx) => {
+    const user = await ctx.authorize(["student", "teacher", "admin"]);
+    const theme = payload.body.theme;
+    if (!isValidTheme(theme)) {
+      return fail("主题配色不正确", 400);
+    }
+    try {
+      await updateProfileTheme({ userId: user.id, theme });
+      return json({ ok: true, theme });
+    } catch (err) {
+      if (isDbNotConfiguredError(err)) {
+        return fail(err.message, 503);
+      }
+      console.error("[settings theme PATCH]", err);
+      return fail("保存主题配色失败，请稍后再试", 500);
+    }
+  },
+
+  /**
+   * 账号注销：校验密码 → 清理 Storage 录音/头像/班徽 → 删除 Supabase Auth 用户 → 删除数据库账号及关联数据。
+   * 任一步失败都返回明确错误，不静默失败。
+   */
+  delete_account: async (payload, ctx) => {
+    const user = await ctx.authorize(["student", "teacher", "admin"]);
+    const body = payload.body;
+    const currentPassword = body.current_password;
+    if (typeof currentPassword !== "string" || !currentPassword) {
+      return fail("请输入当前密码以确认注销", 400);
+    }
+    if (
+      typeof body.confirm_text !== "string" ||
+      body.confirm_text.trim() !== "注销账号"
+    ) {
+      return fail("请输入“注销账号”完成二次确认", 400);
+    }
+
+    try {
+      const binding = await getProfileEmailBinding(user.id);
+      if (!binding?.email || !binding.auth_user_id) {
+        return fail(
+          "该账号未绑定邮箱认证，无法自助注销，请联系管理员处理",
+          409,
+          "auth_not_bound",
+        );
+      }
+
+      // 1. 验证当前密码
+      const auth = getServerAuthClient();
+      const signIn = await auth.auth.signInWithPassword({
+        email: binding.email,
+        password: currentPassword,
+      });
+      if (signIn.error) {
+        const info = mapAuthError(signIn.error, "updatePassword");
+        return fail(
+          info.code === "invalid_credentials" ? "当前密码错误，无法注销账号" : info.message,
+          info.status,
+          info.code,
+        );
+      }
+
+      const db = await getDb();
+
+      // 2. 收集并清理当前用户的 Storage 文件
+      const audioRows = await db<{ audio_path: string | null }[]>`
+        SELECT pa.audio_path
+        FROM practice_answers pa
+        JOIN practice_sessions ps ON ps.id = pa.session_id
+        WHERE ps.student_id = ${user.id} AND pa.audio_path IS NOT NULL
+      `;
+      const classBadgeRows = await db<{ avatar_url: string | null }[]>`
+        SELECT avatar_url FROM classes
+        WHERE teacher_id = ${user.id} AND avatar_url IS NOT NULL
+      `;
+      for (const row of audioRows) {
+        await removeRecordingObject(row.audio_path).catch(() => {});
+      }
+      for (const row of classBadgeRows) {
+        await removeClassBadgeByUrl(row.avatar_url).catch(() => {});
+      }
+      if (binding.avatar_url) {
+        await removeAvatarObjectByUrl(binding.avatar_url).catch(() => {});
+      }
+
+      // 3. 删除 Supabase Auth 用户（失败则中止，避免数据不一致）
+      const admin = getServerAuthAdminClient();
+      const deleted = await admin.auth.admin.deleteUser(binding.auth_user_id);
+      if (deleted.error) {
+        const info = mapAuthError(deleted.error, "signIn");
+        return fail(
+          `删除认证账号失败：${info.message}`,
+          info.status >= 400 ? info.status : 502,
+          "auth_delete_failed",
+        );
+      }
+
+      // 4. 删除数据库账号及关联记录（外键级联清理练习/作答/成员/提交等）
+      try {
+        await db.begin(async (tx) => {
+          await tx`
+            DELETE FROM assignments
+            WHERE class_id IN (
+              SELECT id FROM classes WHERE teacher_id = ${user.id}
+            )
+          `;
+          await tx`DELETE FROM classes WHERE teacher_id = ${user.id}`;
+          await tx`
+            DELETE FROM practice_sessions
+            WHERE student_id = ${user.id}
+          `;
+          await tx`DELETE FROM users WHERE id = ${user.id}`;
+        });
+      } catch (cleanupErr) {
+        console.error("[settings delete_account cleanup]", cleanupErr);
+        return fail(
+          "认证账号已删除，但清理账号关联数据失败，请联系管理员处理",
+          500,
+          "cleanup_failed",
+        );
+      }
+
+      return json({ ok: true, message: "账号已注销" });
+    } catch (err) {
+      if (isAuthConfigError(err)) {
+        return fail(err.message, 503, "auth_not_configured");
+      }
+      if (isDbNotConfiguredError(err)) {
+        return fail(err.message, 503);
+      }
+      console.error("[settings delete_account POST]", err);
+      return fail("账号注销失败，请稍后再试", 500);
     }
   },
 

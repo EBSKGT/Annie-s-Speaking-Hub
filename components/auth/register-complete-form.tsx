@@ -61,7 +61,7 @@ export default function RegisterCompleteForm({
         );
         return;
       }
-      setNotice("注册成功，正在进入学生端…");
+      setNotice("注册成功，正在进入…");
       // 整页跳转以同步登录态并清空旧路由缓存
       window.location.assign(withBase("/student"));
     } catch {

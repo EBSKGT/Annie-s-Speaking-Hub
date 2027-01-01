@@ -1,38 +1,39 @@
 "use client";
 
 import { useState } from "react";
-import { apiFetch } from "@/lib/api-client";
-import { withBase } from "@/lib/base-path";
-import { supabase } from "@/lib/supabase-client";
+import ConfirmDialog from "@/components/confirm-dialog";
+import { signOutAndRedirect } from "@/lib/logout";
 
-export default function LogoutButton() {
+export default function LogoutButton({
+  className = "text-sm border border-slate-300 rounded px-3 py-1.5 hover:bg-slate-100 disabled:opacity-60",
+}: {
+  className?: string;
+}) {
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [pending, setPending] = useState(false);
 
-  const handleLogout = async () => {
+  async function handleConfirm() {
     setPending(true);
-    try {
-      await apiFetch("/api/auth/logout", { method: "POST" });
-    } catch {
-      // 即使接口失败也清理本地登录态
-    }
-    try {
-      await supabase.auth.signOut();
-    } catch {
-      // 忽略退出异常，继续整页跳转
-    } finally {
-      // 整页跳转回首页，清除旧路由缓存
-      window.location.assign(withBase("/"));
-    }
-  };
+    await signOutAndRedirect();
+  }
 
   return (
-    <button
-      type="button"
-      onClick={handleLogout}
-      disabled={pending}
-      className="text-sm border border-slate-300 rounded px-3 py-1.5 hover:bg-slate-100 disabled:opacity-60"
-    >
-      {pending ? "正在退出…" : "退出登录"}
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={() => setConfirmOpen(true)}
+        className={className}
+      >
+        退出登录
+      </button>
+      <ConfirmDialog
+        open={confirmOpen}
+        title="确定要退出登录吗？"
+        confirmLabel="退出登录"
+        pending={pending}
+        onConfirm={() => void handleConfirm()}
+        onCancel={() => setConfirmOpen(false)}
+      />
+    </>
   );
 }

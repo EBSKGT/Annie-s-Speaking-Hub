@@ -227,6 +227,7 @@ const handlers: Record<string, Handler> = {
           email: user.email,
           avatar_url: user.avatar_url,
           target_score: user.target_score,
+          theme: user.theme,
           registration_status: registrationStatusOf(user.extra),
         },
       });

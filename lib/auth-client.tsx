@@ -26,6 +26,7 @@ export type AuthUser = {
   email: string | null;
   avatar_url: string | null;
   target_score: number | null;
+  theme: string | null;
   registration_status: string | null;
 };
 

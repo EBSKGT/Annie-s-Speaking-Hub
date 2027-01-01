@@ -2,8 +2,13 @@
 
 import Link from "next/link";
 import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import LogoutButton from "@/components/logout-button";
+import UserMenu from "@/components/user-menu";
+import { GearIcon, UserIcon } from "@/components/icons";
 import { apiFetch } from "@/lib/api-client";
+import { useAuth } from "@/lib/auth-client";
+import { withBase } from "@/lib/base-path";
+import { supabase } from "@/lib/supabase-client";
+import { THEMES, applyTheme, normalizeTheme, type ThemeId } from "@/lib/theme";
 
 type Role = "student" | "teacher" | "admin";
 
@@ -20,13 +25,8 @@ type SettingsProfile = {
   target_score: number | null;
   class_name: string | null;
   auth_user_id: string | null;
+  theme: string | null;
 };
-
-function roleLabel(role: Role): string {
-  if (role === "teacher") return "教师";
-  if (role === "admin") return "管理员";
-  return "学生";
-}
 
 function StatusMessage({
   tone,
@@ -42,7 +42,7 @@ function StatusMessage({
         ? "text-red-600 bg-red-50 border-red-200"
         : "text-amber-800 bg-amber-50 border-amber-200";
   return (
-    <p className={`text-sm rounded px-3 py-2 border ${cls}`}>{children}</p>
+    <p className={`rounded border px-3 py-2 text-sm ${cls}`}>{children}</p>
   );
 }
 
@@ -53,6 +53,8 @@ export default function SettingsClient({
   profile: SettingsProfile;
   homePath: string;
 }) {
+  const { reload } = useAuth();
+
   // 头像
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [avatarUrl, setAvatarUrl] = useState(profile.avatar_url);
@@ -81,6 +83,16 @@ export default function SettingsClient({
     text: string;
   } | null>(null);
 
+  // 主题
+  const [theme, setThemeState] = useState<ThemeId>(() =>
+    normalizeTheme(profile.theme),
+  );
+  const [themePending, setThemePending] = useState(false);
+  const [themeMessage, setThemeMessage] = useState<{
+    tone: "success" | "error";
+    text: string;
+  } | null>(null);
+
   // 邮箱
   const [email, setEmail] = useState(profile.email ?? "");
   const [newEmail, setNewEmail] = useState("");
@@ -100,6 +112,13 @@ export default function SettingsClient({
     tone: "success" | "error";
     text: string;
   } | null>(null);
+
+  // 注销账号
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deletePassword, setDeletePassword] = useState("");
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [deletePending, setDeletePending] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
 
   async function handleAvatarChange(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -132,6 +151,7 @@ export default function SettingsClient({
       }
       setAvatarUrl(data.avatar_url ?? null);
       setAvatarMessage({ tone: "success", text: "头像已更新" });
+      await reload();
     } catch {
       setAvatarMessage({
         tone: "error",
@@ -150,10 +170,7 @@ export default function SettingsClient({
       return;
     }
     if (displayName.includes("@")) {
-      setInfoMessage({
-        tone: "error",
-        text: "昵称不能包含 @ 符号（用于区分邮箱登录）",
-      });
+      setInfoMessage({ tone: "error", text: "昵称不能包含 @ 符号" });
       return;
     }
     setInfoPending(true);
@@ -176,7 +193,8 @@ export default function SettingsClient({
       }
       setDisplayName(data.profile?.display_name ?? displayName.trim());
       setRealName(data.profile?.real_name ?? realName.trim());
-      setInfoMessage({ tone: "success", text: "基本信息已保存" });
+      setInfoMessage({ tone: "success", text: "已保存" });
+      await reload();
     } catch {
       setInfoMessage({
         tone: "error",
@@ -204,10 +222,13 @@ export default function SettingsClient({
         });
         return;
       }
+      const saved = Number(data.target_score);
+      if (Number.isFinite(saved)) setTargetScore(saved);
       setScoreMessage({
         tone: "success",
-        text: `默认目标分数已保存为 ${data.target_score} 分`,
+        text: `已保存为 ${Number(data.target_score).toFixed(1)} 分`,
       });
+      await reload();
     } catch {
       setScoreMessage({
         tone: "error",
@@ -215,6 +236,43 @@ export default function SettingsClient({
       });
     } finally {
       setScorePending(false);
+    }
+  }
+
+  async function handleThemeChange(next: ThemeId) {
+    if (themePending || next === theme) return;
+    const previous = theme;
+    setThemeState(next);
+    applyTheme(next);
+    setThemeMessage(null);
+    setThemePending(true);
+    try {
+      const res = await apiFetch("/api/settings/theme", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ theme: next }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setThemeState(previous);
+        applyTheme(previous);
+        setThemeMessage({
+          tone: "error",
+          text: data.error ?? "主题保存失败，请稍后重试",
+        });
+        return;
+      }
+      setThemeMessage({ tone: "success", text: "主题已保存" });
+      await reload();
+    } catch {
+      setThemeState(previous);
+      applyTheme(previous);
+      setThemeMessage({
+        tone: "error",
+        text: "网络异常，主题保存失败，请稍后重试",
+      });
+    } finally {
+      setThemePending(false);
     }
   }
 
@@ -255,13 +313,12 @@ export default function SettingsClient({
         });
         setNewEmail("");
         setEmailPassword("");
+        await reload();
         return;
       }
       setEmailMessage({
         tone: "pending",
-        text:
-          data.message ??
-          "确认邮件已发送至新邮箱，请点击邮件中的链接完成修改。",
+        text: data.message ?? "确认邮件已发送至新邮箱，请点击链接完成修改。",
       });
       setEmailPassword("");
     } catch {
@@ -324,6 +381,45 @@ export default function SettingsClient({
     }
   }
 
+  async function handleDeleteAccount() {
+    setDeleteError("");
+    if (!deletePassword) {
+      setDeleteError("请输入当前密码");
+      return;
+    }
+    if (deleteConfirmText.trim() !== "注销账号") {
+      setDeleteError("请输入“注销账号”完成二次确认");
+      return;
+    }
+    setDeletePending(true);
+    try {
+      const res = await apiFetch("/api/settings/delete-account", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          current_password: deletePassword,
+          confirm_text: deleteConfirmText.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setDeleteError(data.error ?? "账号注销失败，请稍后重试");
+        return;
+      }
+      try {
+        await apiFetch("/api/auth/logout", { method: "POST" });
+      } catch {
+        // 账号已删除，忽略退出接口异常
+      }
+      await supabase.auth.signOut().catch(() => {});
+      window.location.assign(withBase("/"));
+    } catch {
+      setDeleteError("网络异常，账号注销失败，请稍后重试");
+    } finally {
+      setDeletePending(false);
+    }
+  }
+
   const showTargetScore = profile.role === "student" || profile.role === "admin";
 
   function stepTargetScore(delta: number) {
@@ -334,15 +430,14 @@ export default function SettingsClient({
     setScoreMessage(null);
   }
 
+  const sectionClass = "space-y-3 rounded-xl border border-slate-200 bg-white p-4";
+
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">个人设置</h1>
-          <p className="mt-1 text-sm text-slate-500">
-            管理头像、基本资料、邮箱、密码
-            {showTargetScore ? "与默认目标分数" : ""}
-          </p>
+    <div className="mx-auto max-w-2xl space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <GearIcon className="h-5 w-5 text-slate-500" />
+          <h1 className="text-xl font-bold">个人设置</h1>
         </div>
         <div className="flex items-center gap-2">
           <Link
@@ -351,43 +446,41 @@ export default function SettingsClient({
           >
             返回
           </Link>
-          <LogoutButton />
+          <UserMenu />
         </div>
       </div>
 
-      {/* 头像 */}
-      <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-5">
-        <h2 className="text-base font-semibold text-slate-800">头像</h2>
+      {/* 头像与昵称 */}
+      <section className={sectionClass}>
         <div className="flex items-center gap-4">
           {avatarUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={avatarUrl}
-              alt="当前头像"
-              className="h-20 w-20 rounded-full border border-slate-200 object-cover"
+              alt="头像"
+              className="h-16 w-16 rounded-full border border-slate-200 object-cover"
             />
           ) : (
-            <div className="flex h-20 w-20 items-center justify-center rounded-full border border-slate-200 bg-slate-100 text-2xl font-semibold text-slate-400">
-              {(profile.display_name || profile.username || "?").slice(0, 1)}
-            </div>
+            <span className="flex h-16 w-16 items-center justify-center rounded-full border border-slate-200 bg-slate-100 text-slate-400">
+              <UserIcon className="h-7 w-7" />
+            </span>
           )}
           <div className="space-y-2">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={avatarPending}
+              className="rounded border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+            >
+              {avatarPending ? "上传中…" : "更换头像"}
+            </button>
             <input
               ref={fileInputRef}
               type="file"
               accept="image/jpeg,image/png,image/webp"
               className="hidden"
-              onChange={handleAvatarChange}
+              onChange={(e) => void handleAvatarChange(e)}
             />
-            <button
-              type="button"
-              disabled={avatarPending}
-              onClick={() => fileInputRef.current?.click()}
-              className="rounded bg-blue-600 px-3 py-1.5 text-sm text-white hover:bg-blue-700 disabled:opacity-60"
-            >
-              {avatarPending ? "上传中…" : avatarUrl ? "更换头像" : "上传头像"}
-            </button>
-            <p className="text-xs text-slate-400">支持 JPG / PNG / WebP，不超过 2MB</p>
           </div>
         </div>
         {avatarMessage && (
@@ -395,51 +488,29 @@ export default function SettingsClient({
             {avatarMessage.text}
           </StatusMessage>
         )}
-      </section>
 
-      {/* 基本信息 */}
-      <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-5">
-        <h2 className="text-base font-semibold text-slate-800">基本信息</h2>
-        <div className="grid gap-2 rounded-lg bg-slate-50 p-3 text-sm text-slate-600 sm:grid-cols-2">
-          <p>
-            登录账号：<span className="font-medium">{profile.username}</span>
-          </p>
-          <p>
-            身份：<span className="font-medium">{roleLabel(profile.role)}</span>
-          </p>
-          <p>
-            当前邮箱：
-            <span className="font-medium">{email || "未绑定"}</span>
-          </p>
-          {profile.class_name && (
-            <p>
-              班级：<span className="font-medium">{profile.class_name}</span>
-            </p>
-          )}
-        </div>
-        <form onSubmit={handleSaveInfo} className="space-y-3">
+        <form onSubmit={(e) => void handleSaveInfo(e)} className="space-y-3 border-t border-slate-100 pt-3">
           <div>
-            <label htmlFor="settingsDisplayName" className="mb-1 block text-sm">
-              昵称
-            </label>
+            <label className="mb-1 block text-sm text-slate-600">昵称</label>
             <input
-              id="settingsDisplayName"
+              type="text"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
+              maxLength={40}
               className="w-full rounded border border-slate-300 px-3 py-2 text-sm"
-              placeholder="显示在平台中的名字"
+              required
             />
           </div>
           <div>
-            <label htmlFor="settingsRealName" className="mb-1 block text-sm">
+            <label className="mb-1 block text-sm text-slate-600">
               真实姓名（选填）
             </label>
             <input
-              id="settingsRealName"
+              type="text"
               value={realName}
               onChange={(e) => setRealName(e.target.value)}
+              maxLength={40}
               className="w-full rounded border border-slate-300 px-3 py-2 text-sm"
-              placeholder="后续班级系统使用，可暂不填写"
             />
           </div>
           {infoMessage && (
@@ -452,29 +523,34 @@ export default function SettingsClient({
             disabled={infoPending}
             className="rounded bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-700 disabled:opacity-60"
           >
-            {infoPending ? "保存中…" : "保存基本信息"}
+            {infoPending ? "保存中…" : "保存"}
           </button>
         </form>
       </section>
 
       {/* 目标分数 */}
       {showTargetScore && (
-        <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-5">
-          <h2 className="text-base font-semibold text-slate-800">
-            默认目标分数
-          </h2>
-          <p className="text-sm text-slate-500">
-            开始练习时会默认使用这里的分数，也可以在开始前临时调整本次目标分数。
-          </p>
-          <div className="flex items-center gap-3">
+        <section className={sectionClass}>
+          <h2 className="text-sm font-semibold text-slate-800">目标分数</h2>
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => stepTargetScore(-0.5)}
-              disabled={targetScore <= 0}
-              aria-label="降低 0.5 分"
+              disabled={targetScore <= 0 || scorePending}
               className="h-9 w-9 rounded border border-slate-300 text-slate-700 hover:bg-slate-100 disabled:opacity-40"
             >
               −
+            </button>
+            <span className="w-20 text-center text-2xl font-bold text-blue-700">
+              {targetScore.toFixed(1)}
+            </span>
+            <button
+              type="button"
+              onClick={() => stepTargetScore(0.5)}
+              disabled={targetScore >= 9 || scorePending}
+              className="h-9 w-9 rounded border border-slate-300 text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+            >
+              +
             </button>
             <input
               type="range"
@@ -486,26 +562,9 @@ export default function SettingsClient({
                 setTargetScore(Number(e.target.value));
                 setScoreMessage(null);
               }}
-              className="flex-1 accent-blue-600"
-              aria-label="默认目标分数"
+              className="min-w-40 flex-1 accent-blue-600"
+              aria-label="目标分数"
             />
-            <button
-              type="button"
-              onClick={() => stepTargetScore(0.5)}
-              disabled={targetScore >= 9}
-              aria-label="提高 0.5 分"
-              className="h-9 w-9 rounded border border-slate-300 text-slate-700 hover:bg-slate-100 disabled:opacity-40"
-            >
-              +
-            </button>
-            <span className="w-16 text-right text-lg font-semibold text-blue-700">
-              {targetScore.toFixed(1)} 分
-            </span>
-          </div>
-          <div className="flex justify-between text-xs text-slate-400">
-            <span>0</span>
-            <span>4.5</span>
-            <span>9</span>
           </div>
           {scoreMessage && (
             <StatusMessage tone={scoreMessage.tone}>
@@ -514,49 +573,93 @@ export default function SettingsClient({
           )}
           <button
             type="button"
-            onClick={handleSaveTargetScore}
+            onClick={() => void handleSaveTargetScore()}
             disabled={scorePending}
             className="rounded bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-700 disabled:opacity-60"
           >
-            {scorePending ? "保存中…" : "保存默认目标分数"}
+            {scorePending ? "保存中…" : "保存目标分数"}
           </button>
         </section>
       )}
 
-      {/* 修改邮箱 */}
-      <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-5">
-        <h2 className="text-base font-semibold text-slate-800">修改邮箱</h2>
-        <p className="text-sm text-slate-500">
-          修改邮箱后，Supabase 会向新邮箱发送确认邮件，点击邮件中的链接后生效。
-        </p>
-        <form onSubmit={handleChangeEmail} className="space-y-3">
-          <div>
-            <label htmlFor="settingsNewEmail" className="mb-1 block text-sm">
-              新邮箱
-            </label>
-            <input
-              id="settingsNewEmail"
-              type="email"
-              value={newEmail}
-              onChange={(e) => setNewEmail(e.target.value)}
-              className="w-full rounded border border-slate-300 px-3 py-2 text-sm"
-              placeholder="name@example.com"
-              autoComplete="email"
-            />
-          </div>
-          <div>
-            <label htmlFor="settingsEmailPassword" className="mb-1 block text-sm">
-              当前密码（用于验证身份）
-            </label>
-            <input
-              id="settingsEmailPassword"
-              type="password"
-              value={emailPassword}
-              onChange={(e) => setEmailPassword(e.target.value)}
-              className="w-full rounded border border-slate-300 px-3 py-2 text-sm"
-              autoComplete="current-password"
-            />
-          </div>
+      {/* 主题配色 */}
+      <section className={sectionClass}>
+        <h2 className="text-sm font-semibold text-slate-800">主题配色</h2>
+        <div className="grid gap-2 sm:grid-cols-3">
+          {THEMES.map((item) => {
+            const active = item.id === theme;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => void handleThemeChange(item.id)}
+                disabled={themePending}
+                className={`flex items-center gap-2 rounded-lg border p-3 text-left text-sm disabled:opacity-60 ${
+                  active
+                    ? "border-blue-500 bg-blue-50 text-blue-800"
+                    : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
+                }`}
+              >
+                <span className="flex shrink-0 overflow-hidden rounded-full border border-slate-200">
+                  {item.colors.map((color) => (
+                    <span
+                      key={color}
+                      className="h-4 w-4"
+                      style={{ backgroundColor: color }}
+                    />
+                  ))}
+                </span>
+                <span className="font-medium">{item.label}</span>
+                {active && <span className="ml-auto text-xs text-blue-600">✓</span>}
+              </button>
+            );
+          })}
+        </div>
+        {themeMessage && (
+          <StatusMessage tone={themeMessage.tone}>
+            {themeMessage.text}
+          </StatusMessage>
+        )}
+      </section>
+
+      {/* 记录入口 */}
+      <section className={sectionClass}>
+        <h2 className="text-sm font-semibold text-slate-800">我的记录</h2>
+        <div className="flex flex-wrap gap-2">
+          <Link
+            href="/records/practice"
+            className="rounded border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
+          >
+            我的做题记录
+          </Link>
+          <Link
+            href="/records/homework"
+            className="rounded border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
+          >
+            我的作业记录
+          </Link>
+        </div>
+      </section>
+
+      {/* 邮箱与密码 */}
+      <section className={sectionClass}>
+        <h2 className="text-sm font-semibold text-slate-800">邮箱</h2>
+        <p className="text-xs text-slate-500">当前邮箱：{email || "未绑定"}</p>
+        <form onSubmit={(e) => void handleChangeEmail(e)} className="space-y-2">
+          <input
+            type="email"
+            value={newEmail}
+            onChange={(e) => setNewEmail(e.target.value)}
+            placeholder="新邮箱"
+            className="w-full rounded border border-slate-300 px-3 py-2 text-sm"
+          />
+          <input
+            type="password"
+            value={emailPassword}
+            onChange={(e) => setEmailPassword(e.target.value)}
+            placeholder="当前密码"
+            className="w-full rounded border border-slate-300 px-3 py-2 text-sm"
+          />
           {emailMessage && (
             <StatusMessage tone={emailMessage.tone}>
               {emailMessage.text}
@@ -572,49 +675,33 @@ export default function SettingsClient({
         </form>
       </section>
 
-      {/* 修改密码 */}
-      <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-5">
-        <h2 className="text-base font-semibold text-slate-800">修改密码</h2>
-        <form onSubmit={handleChangePassword} className="space-y-3">
-          <div>
-            <label htmlFor="settingsCurrentPassword" className="mb-1 block text-sm">
-              当前密码
-            </label>
-            <input
-              id="settingsCurrentPassword"
-              type="password"
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              className="w-full rounded border border-slate-300 px-3 py-2 text-sm"
-              autoComplete="current-password"
-            />
-          </div>
-          <div>
-            <label htmlFor="settingsNewPassword" className="mb-1 block text-sm">
-              新密码（至少 6 位）
-            </label>
-            <input
-              id="settingsNewPassword"
-              type="password"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              className="w-full rounded border border-slate-300 px-3 py-2 text-sm"
-              autoComplete="new-password"
-            />
-          </div>
-          <div>
-            <label htmlFor="settingsConfirmPassword" className="mb-1 block text-sm">
-              确认新密码
-            </label>
-            <input
-              id="settingsConfirmPassword"
-              type="password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              className="w-full rounded border border-slate-300 px-3 py-2 text-sm"
-              autoComplete="new-password"
-            />
-          </div>
+      <section className={sectionClass}>
+        <h2 className="text-sm font-semibold text-slate-800">密码</h2>
+        <form
+          onSubmit={(e) => void handleChangePassword(e)}
+          className="space-y-2"
+        >
+          <input
+            type="password"
+            value={currentPassword}
+            onChange={(e) => setCurrentPassword(e.target.value)}
+            placeholder="当前密码"
+            className="w-full rounded border border-slate-300 px-3 py-2 text-sm"
+          />
+          <input
+            type="password"
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            placeholder="新密码（至少 6 位）"
+            className="w-full rounded border border-slate-300 px-3 py-2 text-sm"
+          />
+          <input
+            type="password"
+            value={confirmPassword}
+            onChange={(e) => setConfirmPassword(e.target.value)}
+            placeholder="确认新密码"
+            className="w-full rounded border border-slate-300 px-3 py-2 text-sm"
+          />
           {passwordMessage && (
             <StatusMessage tone={passwordMessage.tone}>
               {passwordMessage.text}
@@ -629,6 +716,89 @@ export default function SettingsClient({
           </button>
         </form>
       </section>
+
+      {/* 账号注销 */}
+      <section className="space-y-3 rounded-xl border border-red-200 bg-white p-4">
+        <h2 className="text-sm font-semibold text-red-700">注销账号</h2>
+        <p className="text-xs text-slate-500">
+          注销后账号、练习记录与作业提交将被永久删除，无法恢复。
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            setDeleteError("");
+            setDeletePassword("");
+            setDeleteConfirmText("");
+            setDeleteOpen(true);
+          }}
+          className="rounded border border-red-300 bg-white px-4 py-2 text-sm text-red-700 hover:bg-red-50"
+        >
+          注销账号
+        </button>
+      </section>
+
+      {deleteOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="注销账号"
+          onClick={() => {
+            if (!deletePending) setDeleteOpen(false);
+          }}
+        >
+          <div
+            className="w-full max-w-sm space-y-3 rounded-xl border border-slate-200 bg-white p-5 shadow-lg"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 className="text-base font-semibold text-slate-900">
+              确定要注销账号吗？
+            </h2>
+            <p className="text-sm text-slate-600">
+              此操作不可恢复。请输入当前密码，并输入“注销账号”确认。
+            </p>
+            <input
+              type="password"
+              value={deletePassword}
+              onChange={(e) => setDeletePassword(e.target.value)}
+              placeholder="当前密码"
+              disabled={deletePending}
+              className="w-full rounded border border-slate-300 px-3 py-2 text-sm"
+            />
+            <input
+              type="text"
+              value={deleteConfirmText}
+              onChange={(e) => setDeleteConfirmText(e.target.value)}
+              placeholder="请输入：注销账号"
+              disabled={deletePending}
+              className="w-full rounded border border-slate-300 px-3 py-2 text-sm"
+            />
+            {deleteError && (
+              <p className="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                {deleteError}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteOpen(false)}
+                disabled={deletePending}
+                className="rounded border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleDeleteAccount()}
+                disabled={deletePending}
+                className="rounded bg-red-600 px-3 py-1.5 text-sm text-white hover:bg-red-700 disabled:opacity-60"
+              >
+                {deletePending ? "注销中…" : "确认注销"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -214,6 +214,64 @@ export async function removeRecordingObject(path: string | null): Promise<void> 
   await removeStorageObjects([{ bucket: RECORDINGS_BUCKET, path }]);
 }
 
+export const CLASS_BADGES_BUCKET = "class-badges";
+let classBadgesBucketReady: Promise<void> | null = null;
+
+async function ensureClassBadgesBucket(): Promise<void> {
+  if (!classBadgesBucketReady) {
+    classBadgesBucketReady = (async () => {
+      const storage = getSupabase().storage;
+      const { data: buckets, error } = await storage.listBuckets();
+      if (error) throw error;
+      if (buckets.some((bucket) => bucket.name === CLASS_BADGES_BUCKET)) return;
+      const { error: createError } = await storage.createBucket(
+        CLASS_BADGES_BUCKET,
+        {
+          public: true,
+          fileSizeLimit: 2 * 1024 * 1024,
+          allowedMimeTypes: ["image/jpeg", "image/png", "image/webp"],
+        },
+      );
+      if (createError && !/already exists/i.test(createError.message)) {
+        throw createError;
+      }
+    })().catch((err) => {
+      classBadgesBucketReady = null;
+      throw err;
+    });
+  }
+  await classBadgesBucketReady;
+}
+
+export async function uploadClassBadgeObject(input: {
+  path: string;
+  data: ArrayBuffer | Uint8Array;
+  contentType: string;
+}): Promise<string> {
+  await ensureClassBadgesBucket();
+  const { error } = await getSupabase()
+    .storage.from(CLASS_BADGES_BUCKET)
+    .upload(input.path, input.data, {
+      upsert: true,
+      contentType: input.contentType,
+    });
+  if (error) throw error;
+  const { data } = getSupabase()
+    .storage.from(CLASS_BADGES_BUCKET)
+    .getPublicUrl(input.path);
+  return data.publicUrl;
+}
+
+export async function removeClassBadgeByUrl(
+  badgeUrl: string | null,
+): Promise<void> {
+  if (!badgeUrl) return;
+  const match = badgeUrl.match(/\/object\/public\/class-badges\/(.+)$/);
+  if (!match) return;
+  const path = decodeURIComponent(match[1].split("?")[0]);
+  await removeStorageObjects([{ bucket: CLASS_BADGES_BUCKET, path }]);
+}
+
 export const AVATARS_BUCKET = "avatars";
 let avatarsBucketReady: Promise<void> | null = null;
 

@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { defineFunction, fail, json, type Handler } from "../_shared/http.ts";
 import { isDbNotConfiguredError } from "../_shared/db.ts";
+import { getAiMissingEnv } from "../_shared/ai/config.ts";
+import { getSttMissingEnv } from "../_shared/stt/client.ts";
 import { handlePracticeApiError } from "../_shared/practice/api-errors.ts";
 import { loadPracticeTopics } from "../_shared/practice/data.ts";
 import {
@@ -13,6 +15,7 @@ import {
   getLatestDraftSummary,
   getPracticeSessionDetail,
   isTargetScore,
+  listPracticeHistory,
   skipAnswer,
   updateAnswerTranscript,
   updateSessionProgress,
@@ -61,6 +64,28 @@ const handlers: Record<string, Handler> = {
       }
       console.error("[practice topics GET]", err);
       return fail("加载练习题目失败，请稍后再试", 500);
+    }
+  },
+
+  /** 服务端配置状态（只返回缺失的变量名，不暴露密钥） */
+  config_status: async (_payload, ctx) => {
+    await ctx.authorize(["student", "teacher", "admin"]);
+    const sttMissing = getSttMissingEnv();
+    const aiMissing = getAiMissingEnv();
+    return json({
+      stt: { configured: sttMissing.length === 0, missing: sttMissing },
+      ai: { configured: aiMissing.length === 0, missing: aiMissing },
+    });
+  },
+
+  /** 已完成做题记录列表 */
+  history_list: async (_payload, ctx) => {
+    const user = await ctx.authorize(["student", "teacher", "admin"]);
+    try {
+      const items = await listPracticeHistory(user.id);
+      return json({ items });
+    } catch (err) {
+      return handlePracticeApiError(err, "practice history GET");
     }
   },
 

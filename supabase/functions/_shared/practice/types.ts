@@ -116,6 +116,10 @@ export type PracticeSessionInfo = {
   id: string;
   status: PracticeSessionStatus;
   part: 1;
+  mode: "free" | "assignment";
+  assignment_id: string | null;
+  assignment_title: string | null;
+  assignment_direction: string | null;
   target_score: TargetScore;
   total_questions: number;
   current_index: number;
@@ -123,6 +127,22 @@ export type PracticeSessionInfo = {
   started_at: string;
   last_activity_at: string;
   completed_at: string | null;
+};
+
+export type PracticeHistoryItem = {
+  id: string;
+  mode: "free" | "assignment";
+  assignment_id: string | null;
+  assignment_title: string | null;
+  direction: string | null;
+  target_score: number;
+  total_questions: number;
+  started_at: string;
+  completed_at: string | null;
+  answered_count: number;
+  scored_count: number;
+  average_band: number | null;
+  topic_titles: string[];
 };
 
 export type PracticeSessionDetail = {

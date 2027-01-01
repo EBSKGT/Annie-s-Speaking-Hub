@@ -320,7 +320,7 @@ export default function MaterialWorkbench({
       const parsedDraft = parseDraftSchema.safeParse(data.draft);
       if (parsedDraft.success) setDraft(parsedDraft.data);
       const counts = data.counts ?? {};
-      setNotice("发布成功，学生端可按季度规则抽取已发布的题目。");
+      setNotice("发布成功");
       setSummary(
         `本次结果：新增主题 ${counts.topics_created ?? 0} 个，更新主题季度 ${
           counts.topics_updated ?? 0
