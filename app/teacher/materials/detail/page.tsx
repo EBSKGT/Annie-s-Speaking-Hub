@@ -1,9 +1,9 @@
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import UserMenu from "@/components/user-menu";
+import { BackLink } from "@/components/nav-link";
 import MaterialWorkbench from "@/components/teacher/material-workbench";
 import { apiFetch } from "@/lib/api-client";
 import { RequireAuth } from "@/lib/auth-client";
@@ -43,12 +43,7 @@ function MaterialDetailLoader({ id }: { id: string }) {
     <div className="max-w-5xl mx-auto space-y-6">
       <div className="flex items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <Link
-            href="/teacher/materials"
-            className="text-sm text-blue-600 hover:underline"
-          >
-            ← 返回
-          </Link>
+          <BackLink href="/teacher/materials" label="返回材料池" />
           <h1 className="text-2xl font-bold">
             {material ? material.title : "解析与发布"}
           </h1>
@@ -59,12 +54,7 @@ function MaterialDetailLoader({ id }: { id: string }) {
       {error && (
         <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700 space-y-2">
           <p>{error}</p>
-          <Link
-            href="/teacher/materials"
-            className="inline-block text-blue-600 hover:underline"
-          >
-            ← 返回材料池
-          </Link>
+          <BackLink href="/teacher/materials" label="返回材料池" />
         </div>
       )}
       {!error && !material && (
@@ -85,12 +75,9 @@ function MaterialDetailView() {
     return (
       <div className="mx-auto max-w-xl space-y-3 rounded-xl border border-slate-200 bg-white p-6 text-center">
         <p className="text-sm text-slate-700">材料不存在或无权访问</p>
-        <Link
-          href="/teacher/materials"
-          className="text-sm text-blue-600 hover:underline"
-        >
-          返回材料池
-        </Link>
+        <div className="flex justify-center">
+          <BackLink href="/teacher/materials" label="返回材料池" />
+        </div>
       </div>
     );
   }

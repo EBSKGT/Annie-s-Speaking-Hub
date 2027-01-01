@@ -28,7 +28,7 @@ import {
   type MaterialPart,
 } from "@/lib/material-rules";
 import type { MaterialParseStatus, MaterialRow } from "@/lib/material-types";
-import { apiFetch } from "@/lib/api-client";
+import { apiFetch, errorMessage } from "@/lib/api-client";
 import { openMaterialFile } from "@/lib/materials-client";
 
 const CONCURRENCY = 3;
@@ -134,7 +134,12 @@ function putWithProgress(
       if (xhr.status >= 200 && xhr.status < 300) resolve();
       else reject(new Error(`文件上传失败（HTTP ${xhr.status}）`));
     };
-    xhr.onerror = () => reject(new Error("网络异常，文件上传失败"));
+    xhr.onerror = () =>
+      reject(
+        new Error(
+          "文件上传失败：网络中断、存储桶 CORS 未放行或签名地址不可用",
+        ),
+      );
     xhr.onabort = () => reject(new Error("上传已取消"));
     xhr.send(file);
   });
@@ -516,8 +521,8 @@ export default function MaterialsManager({
         )}。`,
       );
       setSeasonEdit(null);
-    } catch {
-      setSeasonError("网络异常，请检查网络后重试");
+    } catch (err) {
+      setSeasonError(errorMessage(err, "保存失败，请稍后重试"));
     } finally {
       setSavingSeasonId(null);
     }
@@ -570,8 +575,8 @@ export default function MaterialsManager({
           : "已删除该拆分件。",
       );
       setDeleteTarget(null);
-    } catch {
-      setDeleteError("网络异常，请检查网络后重试");
+    } catch (err) {
+      setDeleteError(errorMessage(err, "删除失败，请稍后再试"));
     } finally {
       setDeleting(false);
     }

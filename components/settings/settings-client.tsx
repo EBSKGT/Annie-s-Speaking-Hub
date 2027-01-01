@@ -4,11 +4,19 @@ import Link from "next/link";
 import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import UserMenu from "@/components/user-menu";
 import { GearIcon, UserIcon } from "@/components/icons";
-import { apiFetch } from "@/lib/api-client";
+import { BackLink } from "@/components/nav-link";
+import { apiFetch, errorMessage } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-client";
 import { withBase } from "@/lib/base-path";
 import { supabase } from "@/lib/supabase-client";
-import { THEMES, applyTheme, normalizeTheme, type ThemeId } from "@/lib/theme";
+import {
+  THEMES,
+  applyTheme,
+  clearThemePendingSync,
+  markThemePendingSync,
+  normalizeTheme,
+  type ThemeId,
+} from "@/lib/theme";
 
 type Role = "student" | "teacher" | "admin";
 
@@ -152,10 +160,10 @@ export default function SettingsClient({
       setAvatarUrl(data.avatar_url ?? null);
       setAvatarMessage({ tone: "success", text: "头像已更新" });
       await reload();
-    } catch {
+    } catch (err) {
       setAvatarMessage({
         tone: "error",
-        text: "网络异常，头像上传失败，请稍后重试",
+        text: errorMessage(err, "头像上传失败，请稍后重试"),
       });
     } finally {
       setAvatarPending(false);
@@ -195,10 +203,10 @@ export default function SettingsClient({
       setRealName(data.profile?.real_name ?? realName.trim());
       setInfoMessage({ tone: "success", text: "已保存" });
       await reload();
-    } catch {
+    } catch (err) {
       setInfoMessage({
         tone: "error",
-        text: "网络异常，保存失败，请稍后重试",
+        text: errorMessage(err, "保存失败，请稍后重试"),
       });
     } finally {
       setInfoPending(false);
@@ -229,10 +237,10 @@ export default function SettingsClient({
         text: `已保存为 ${Number(data.target_score).toFixed(1)} 分`,
       });
       await reload();
-    } catch {
+    } catch (err) {
       setScoreMessage({
         tone: "error",
-        text: "网络异常，保存失败，请稍后重试",
+        text: errorMessage(err, "保存失败，请稍后重试"),
       });
     } finally {
       setScorePending(false);
@@ -241,7 +249,6 @@ export default function SettingsClient({
 
   async function handleThemeChange(next: ThemeId) {
     if (themePending || next === theme) return;
-    const previous = theme;
     setThemeState(next);
     applyTheme(next);
     setThemeMessage(null);
@@ -254,22 +261,26 @@ export default function SettingsClient({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setThemeState(previous);
-        applyTheme(previous);
+        markThemePendingSync();
         setThemeMessage({
           tone: "error",
-          text: data.error ?? "主题保存失败，请稍后重试",
+          text: `主题已在本地生效，但云端保存失败：${
+            data.error ?? "未知原因"
+          }`,
         });
         return;
       }
+      clearThemePendingSync();
       setThemeMessage({ tone: "success", text: "主题已保存" });
       await reload();
-    } catch {
-      setThemeState(previous);
-      applyTheme(previous);
+    } catch (err) {
+      markThemePendingSync();
       setThemeMessage({
         tone: "error",
-        text: "网络异常，主题保存失败，请稍后重试",
+        text: `主题已在本地生效，但云端保存失败：${errorMessage(
+          err,
+          "未知原因",
+        )}`,
       });
     } finally {
       setThemePending(false);
@@ -321,10 +332,10 @@ export default function SettingsClient({
         text: data.message ?? "确认邮件已发送至新邮箱，请点击链接完成修改。",
       });
       setEmailPassword("");
-    } catch {
+    } catch (err) {
       setEmailMessage({
         tone: "error",
-        text: "网络异常，修改邮箱失败，请稍后重试",
+        text: errorMessage(err, "修改邮箱失败，请稍后重试"),
       });
     } finally {
       setEmailPending(false);
@@ -371,10 +382,10 @@ export default function SettingsClient({
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
-    } catch {
+    } catch (err) {
       setPasswordMessage({
         tone: "error",
-        text: "网络异常，密码修改失败，请稍后重试",
+        text: errorMessage(err, "密码修改失败，请稍后重试"),
       });
     } finally {
       setPasswordPending(false);
@@ -413,8 +424,8 @@ export default function SettingsClient({
       }
       await supabase.auth.signOut().catch(() => {});
       window.location.assign(withBase("/"));
-    } catch {
-      setDeleteError("网络异常，账号注销失败，请稍后重试");
+    } catch (err) {
+      setDeleteError(errorMessage(err, "账号注销失败，请稍后重试"));
     } finally {
       setDeletePending(false);
     }
@@ -440,12 +451,7 @@ export default function SettingsClient({
           <h1 className="text-xl font-bold">个人设置</h1>
         </div>
         <div className="flex items-center gap-2">
-          <Link
-            href={homePath}
-            className="rounded border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
-          >
-            返回
-          </Link>
+          <BackLink href={homePath} label="返回" />
           <UserMenu />
         </div>
       </div>

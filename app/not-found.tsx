@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { BackLink } from "@/components/nav-link";
 
 export default function NotFound() {
   return (
@@ -7,12 +7,7 @@ export default function NotFound() {
       <p className="text-sm text-slate-500">
         你访问的页面不存在或已被移除。
       </p>
-      <Link
-        href="/"
-        className="rounded bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-700"
-      >
-        返回首页
-      </Link>
+      <BackLink href="/" label="返回首页" />
     </main>
   );
 }

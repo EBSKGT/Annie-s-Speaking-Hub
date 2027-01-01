@@ -1,10 +1,10 @@
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import PracticeSessionClient from "@/components/practice/practice-session-client";
 import UserMenu from "@/components/user-menu";
+import { BackLink } from "@/components/nav-link";
 import { apiFetch } from "@/lib/api-client";
 import { RequireAuth, type AuthUser } from "@/lib/auth-client";
 import type { PracticeSessionDetail } from "@/lib/practice/types";
@@ -42,12 +42,9 @@ function SessionLoader({ id, user }: { id: string; user: AuthUser }) {
     return (
       <div className="mx-auto max-w-xl space-y-3 rounded-xl border border-slate-200 bg-white p-6 text-center">
         <p className="text-sm text-slate-700">练习不存在或无权访问</p>
-        <Link
-          href="/student/practice"
-          className="text-sm text-blue-600 hover:underline"
-        >
-          返回
-        </Link>
+        <div className="flex justify-center">
+          <BackLink href="/student/practice" label="返回练习首页" />
+        </div>
       </div>
     );
   }
@@ -56,12 +53,9 @@ function SessionLoader({ id, user }: { id: string; user: AuthUser }) {
     return (
       <div className="mx-auto max-w-xl space-y-3 rounded-xl border border-red-200 bg-red-50 p-6 text-center">
         <p className="text-sm text-red-700">{error}</p>
-        <Link
-          href="/student/practice"
-          className="text-sm text-blue-600 hover:underline"
-        >
-          返回
-        </Link>
+        <div className="flex justify-center">
+          <BackLink href="/student/practice" label="返回练习首页" />
+        </div>
       </div>
     );
   }
@@ -86,12 +80,9 @@ function SessionView() {
         ) : (
           <div className="mx-auto max-w-xl space-y-3 rounded-xl border border-slate-200 bg-white p-6 text-center">
             <p className="text-sm text-slate-700">练习不存在或无权访问</p>
-            <Link
-              href="/student/practice"
-              className="text-sm text-blue-600 hover:underline"
-            >
-              返回
-            </Link>
+            <div className="flex justify-center">
+              <BackLink href="/student/practice" label="返回练习首页" />
+            </div>
           </div>
         )
       }

@@ -5,6 +5,7 @@ import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import UserMenu from "@/components/user-menu";
 import { apiFetch } from "@/lib/api-client";
+import { BackLink } from "@/components/nav-link";
 import { RequireAuth, homePathForRole } from "@/lib/auth-client";
 import {
   DIRECTION_LABELS,
@@ -72,9 +73,7 @@ function HomeworkList({ homePath }: { homePath: string }) {
     <div className="mx-auto max-w-3xl space-y-4">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <Link href={homePath} className="text-sm text-blue-600 hover:underline">
-            ← 返回
-          </Link>
+          <BackLink href={homePath} label="返回" />
           <h1 className="text-xl font-bold">我的作业记录</h1>
         </div>
         <UserMenu />

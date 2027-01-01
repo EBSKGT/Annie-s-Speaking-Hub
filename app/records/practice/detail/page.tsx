@@ -1,10 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import SessionReview from "@/components/records/session-review";
 import UserMenu from "@/components/user-menu";
+import { BackLink } from "@/components/nav-link";
 import { apiFetch } from "@/lib/api-client";
 import { RequireAuth } from "@/lib/auth-client";
 import type { PracticeSessionDetail } from "@/lib/practice/types";
@@ -43,9 +43,7 @@ function RecordDetail({ id }: { id: string }) {
     return (
       <div className="space-y-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
         <p>{error}</p>
-        <Link href="/records/practice" className="text-blue-600 hover:underline">
-          返回我的做题记录
-        </Link>
+        <BackLink href="/records/practice" label="返回我的做题记录" />
       </div>
     );
   }

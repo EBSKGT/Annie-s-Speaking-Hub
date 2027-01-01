@@ -1,10 +1,11 @@
 export const THEME_STORAGE_KEY = "annie-speaking-hub-theme";
+export const THEME_PENDING_KEY = "annie-speaking-hub-theme-pending-sync";
 
 export const THEMES = [
   {
     id: "blue-pink",
-    label: "蓝粉白黑",
-    colors: ["#2563eb", "#ec4899", "#ffffff", "#111827"],
+    label: "奶白淡粉",
+    colors: ["#fff1f5", "#ffe4ec", "#fbcfe8", "#f9a8d4"],
   },
   {
     id: "red-white",
@@ -34,6 +35,34 @@ export function readStoredTheme(): ThemeId {
     return normalizeTheme(window.localStorage.getItem(THEME_STORAGE_KEY));
   } catch {
     return DEFAULT_THEME;
+  }
+}
+
+/** 本地主题是否还未同步成功到账号（用于刷新时避免被旧的服务端主题覆盖） */
+export function hasPendingThemeSync(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(THEME_PENDING_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function markThemePendingSync(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(THEME_PENDING_KEY, "1");
+  } catch {
+    // 忽略本地缓存失败
+  }
+}
+
+export function clearThemePendingSync(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(THEME_PENDING_KEY);
+  } catch {
+    // 忽略本地缓存失败
   }
 }
 

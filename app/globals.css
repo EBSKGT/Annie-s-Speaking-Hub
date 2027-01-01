@@ -15,38 +15,46 @@
 
 /*
  * 主题配色：通过覆盖 Tailwind 颜色变量实现整站换肤，字体保持不变。
- * 1. blue-pink  蓝粉白黑（默认）
+ * 1. blue-pink  奶白淡粉（默认，樱花粉/奶白粉，柔和明亮）
  * 2. red-white  红白黑（雅思配色）
  * 3. blue-white 蓝白黑（原配色）
  */
 :root,
 html[data-theme="blue-pink"] {
-  --background: #ffffff;
-  --foreground: #111827;
-  --color-slate-50: #f7f9ff;
-  --color-slate-100: #eef3fb;
-  --color-blue-50: #eef5ff;
-  --color-blue-100: #d9e8ff;
-  --color-blue-200: #b8d4ff;
-  --color-blue-300: #8bb8ff;
-  --color-blue-400: #5c98ff;
-  --color-blue-500: #3b82f6;
-  --color-blue-600: #2563eb;
-  --color-blue-700: #1d4ed8;
-  --color-blue-800: #1e40af;
-  --color-blue-900: #1e3a8a;
-  --color-indigo-50: #fdf2f8;
-  --color-indigo-100: #fce7f3;
-  --color-indigo-200: #fbcfe8;
-  --color-indigo-300: #f9a8d4;
-  --color-indigo-400: #f472b6;
-  --color-indigo-500: #ec4899;
-  --color-indigo-600: #db2777;
-  --color-indigo-700: #be185d;
-  --color-indigo-800: #9d174d;
-  --color-indigo-900: #831843;
-  --color-pink-500: #ec4899;
-  --color-pink-600: #db2777;
+  --background: #fff8fb;
+  --foreground: #2c1b24;
+  --color-slate-50: #fff8fb;
+  --color-slate-100: #ffeef5;
+  --color-slate-200: #fadfe9;
+  --color-slate-300: #f3cbd9;
+  --color-slate-400: #c9a0b2;
+  --color-slate-500: #8d6e7e;
+  --color-slate-600: #6f5261;
+  --color-slate-700: #553b48;
+  --color-slate-800: #3e2935;
+  --color-slate-900: #2c1b24;
+  --color-blue-50: #fff7fa;
+  --color-blue-100: #ffedf3;
+  --color-blue-200: #fcd9e6;
+  --color-blue-300: #f9bfd8;
+  --color-blue-400: #f9a8d4;
+  --color-blue-500: #f091bd;
+  --color-blue-600: #d878a6;
+  --color-blue-700: #b85b83;
+  --color-blue-800: #8e4563;
+  --color-blue-900: #5f2f44;
+  --color-indigo-50: #fff7fa;
+  --color-indigo-100: #ffe9f2;
+  --color-indigo-200: #fcd5e5;
+  --color-indigo-300: #f9bfd8;
+  --color-indigo-400: #f9a8d4;
+  --color-indigo-500: #f4a0c8;
+  --color-indigo-600: #e58bb5;
+  --color-indigo-700: #c26b94;
+  --color-indigo-800: #964f70;
+  --color-indigo-900: #65334b;
+  --color-pink-500: #f9a8d4;
+  --color-pink-600: #f08fb8;
 }
 
 html[data-theme="red-white"] {

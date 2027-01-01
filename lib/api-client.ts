@@ -92,11 +92,17 @@ const ROUTES: RouteDef[] = [
   { method: "POST", pattern: /^\/api\/submissions\/([^/]+)\/review$/, fn: "classes", action: "submission_review", keys: ["id"] },
 ];
 
-function jsonError(status: number, message: string): Response {
-  return new Response(JSON.stringify({ error: message }), {
+function jsonError(status: number, message: string, code?: string): Response {
+  return new Response(JSON.stringify(code ? { error: message, code } : { error: message }), {
     status,
     headers: { "Content-Type": "application/json; charset=utf-8" },
   });
+}
+
+/** 把异常转换为可展示的具体原因，避免页面只显示笼统的“网络异常” */
+export function errorMessage(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message.trim()) return err.message;
+  return fallback;
 }
 
 async function blobToBase64(blob: Blob): Promise<string> {
@@ -129,6 +135,12 @@ export async function apiFetch(
 ): Promise<Response> {
   if (!isSupabaseConfigured) {
     return jsonError(503, "Supabase 未配置：缺少 NEXT_PUBLIC_SUPABASE_URL 或 NEXT_PUBLIC_SUPABASE_ANON_KEY");
+  }
+  if (!/^https?:\/\//i.test(SUPABASE_URL)) {
+    return jsonError(
+      503,
+      `NEXT_PUBLIC_SUPABASE_URL 配置格式不正确（需以 https:// 开头）：${SUPABASE_URL}`,
+    );
   }
 
   const method = (init.method ?? "GET").toUpperCase();
@@ -186,22 +198,64 @@ export async function apiFetch(
     headers.Authorization = `Bearer ${accessToken}`;
   }
 
+  const endpoint = `${SUPABASE_URL.replace(/\/+$/, "")}/functions/v1/${route.fn}`;
+  let res: Response;
   try {
-    return await fetch(
-      `${SUPABASE_URL.replace(/\/+$/, "")}/functions/v1/${route.fn}`,
-      {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          action: route.action,
-          params,
-          query,
-          body,
-        }),
-        cache: "no-store",
-      },
+    res = await fetch(endpoint, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        action: route.action,
+        params,
+        query,
+        body,
+      }),
+      cache: "no-store",
+    });
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    return jsonError(
+      503,
+      `请求 Edge Function「${route.fn}」失败：${reason}（地址：${endpoint}）。请检查网络、Supabase 项目是否正常、函数是否已部署及 CORS 配置。`,
+      "network_error",
     );
-  } catch {
-    return jsonError(503, "网络异常，请检查网络后重试");
   }
+
+  if (res.ok) return res;
+
+  const rawText = await res.text().catch(() => "");
+  let data: Record<string, unknown> = {};
+  try {
+    const parsed = JSON.parse(rawText);
+    if (parsed && typeof parsed === "object") {
+      data = parsed as Record<string, unknown>;
+    }
+  } catch {
+    // 非 JSON（例如网关 404/502 页面），下面统一整理为可读错误
+  }
+  const serverMessage =
+    typeof data.error === "string"
+      ? data.error
+      : typeof data.message === "string"
+        ? data.message
+        : "";
+  let message = serverMessage || rawText.trim().slice(0, 300) || `HTTP ${res.status}`;
+
+  if (serverMessage === "不支持的操作") {
+    message = `Edge Function「${route.fn}」不支持操作「${route.action}」（HTTP ${res.status}），通常表示云端函数不是最新版本，请重新部署 Edge Functions。`;
+  } else if (
+    res.status === 404 &&
+    /Requested function was not found/i.test(serverMessage || rawText)
+  ) {
+    message = `Edge Function「${route.fn}」尚未部署（HTTP 404）：Requested function was not found。`;
+  } else if (!serverMessage) {
+    message = rawText.trim()
+      ? `Edge Function「${route.fn}」返回 HTTP ${res.status}：${rawText
+          .trim()
+          .slice(0, 200)}`
+      : `Edge Function「${route.fn}」返回 HTTP ${res.status}（空响应）`;
+  }
+
+  const code = typeof data.code === "string" ? data.code : undefined;
+  return jsonError(res.status, message, code);
 }

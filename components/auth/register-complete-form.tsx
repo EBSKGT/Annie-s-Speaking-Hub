@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { useState, type FormEvent } from "react";
-import { apiFetch } from "@/lib/api-client";
+import { BackLink } from "@/components/nav-link";
+import { apiFetch, errorMessage } from "@/lib/api-client";
 import { withBase } from "@/lib/base-path";
 type Role = "student" | "teacher" | "admin";
 
@@ -64,8 +64,8 @@ export default function RegisterCompleteForm({
       setNotice("注册成功，正在进入…");
       // 整页跳转以同步登录态并清空旧路由缓存
       window.location.assign(withBase("/student"));
-    } catch {
-      setError("网络异常，请检查网络后重试");
+    } catch (err) {
+      setError(errorMessage(err, "保存注册资料失败，请稍后重试"));
     } finally {
       setPending(false);
     }
@@ -77,12 +77,9 @@ export default function RegisterCompleteForm({
         <p className="text-sm text-green-700 bg-green-50 border border-green-200 rounded px-3 py-2">
           {teacherDone}
         </p>
-        <Link
-          href="/"
-          className="block text-center w-full bg-blue-600 text-white rounded py-2 hover:bg-blue-700"
-        >
-          返回登录
-        </Link>
+        <div className="flex justify-center">
+          <BackLink href="/" label="返回登录" />
+        </div>
       </div>
     );
   }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { apiFetch } from "@/lib/api-client";
+import { apiFetch, errorMessage } from "@/lib/api-client";
 import type {
   AdminUserRole,
   AdminUserRow,
@@ -124,8 +124,8 @@ export default function AdminDashboard({
         prev.map((u) => (u.id === id ? { ...u, is_approved: true } : u)),
       );
       await refreshAll();
-    } catch {
-      setError("网络异常，请稍后重试");
+    } catch (err) {
+      setError(errorMessage(err, "审批失败，请稍后重试"));
     } finally {
       setBusyUserId(null);
     }
@@ -150,8 +150,8 @@ export default function AdminDashboard({
       setInviteCodes((prev) => [created, ...prev]);
       setLatestCode(created.code);
       void refreshAll();
-    } catch {
-      setError("网络异常，请稍后重试");
+    } catch (err) {
+      setError(errorMessage(err, "生成邀请码失败，请稍后重试"));
     } finally {
       setCreating(false);
     }

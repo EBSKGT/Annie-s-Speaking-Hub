@@ -1,12 +1,13 @@
 "use client";
 
-import Link from "next/link";
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import SessionReview from "@/components/records/session-review";
 import UserMenu from "@/components/user-menu";
 import { apiFetch } from "@/lib/api-client";
 import { RequireAuth, useAuth } from "@/lib/auth-client";
+import { BackLink } from "@/components/nav-link";
+import { errorMessage } from "@/lib/api-client";
 import {
   DIRECTION_LABELS,
   type StudentHomeworkDetail,
@@ -99,8 +100,8 @@ function HomeworkDetail({ id }: { id: string }) {
         return;
       }
       router.push(`/student/practice/session/?id=${data.session_id}`);
-    } catch {
-      setStartError("网络异常，无法开始作答，请稍后重试");
+    } catch (err) {
+      setStartError(errorMessage(err, "无法开始作答，请稍后重试"));
     } finally {
       setStarting(false);
     }
@@ -111,9 +112,7 @@ function HomeworkDetail({ id }: { id: string }) {
     return (
       <div className="space-y-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
         <p>{error}</p>
-        <Link href="/records/homework" className="text-blue-600 hover:underline">
-          返回我的作业记录
-        </Link>
+        <BackLink href="/records/homework" label="返回我的作业记录" />
       </div>
     );
   }
@@ -129,12 +128,7 @@ function HomeworkDetail({ id }: { id: string }) {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
-        <Link
-          href="/records/homework"
-          className="text-sm text-blue-600 hover:underline"
-        >
-          ← 返回作业记录
-        </Link>
+        <BackLink href="/records/homework" label="返回作业记录" />
         <UserMenu />
       </div>
 

@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
+import { BackLink } from "@/components/nav-link";
 import { apiFetch } from "@/lib/api-client";
 
 export default function AuthCallbackPage() {
@@ -79,12 +79,9 @@ export default function AuthCallbackPage() {
         >
           {message}
         </p>
-        <Link
-          href="/settings"
-          className="inline-block w-full bg-blue-600 text-white rounded py-2 hover:bg-blue-700"
-        >
-          返回个人设置
-        </Link>
+        <div className="flex justify-center">
+          <BackLink href="/settings" label="返回个人设置" />
+        </div>
       </div>
     </main>
   );

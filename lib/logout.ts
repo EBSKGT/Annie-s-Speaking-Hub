@@ -1,6 +1,7 @@
 import { apiFetch } from "@/lib/api-client";
 import { withBase } from "@/lib/base-path";
 import { supabase } from "@/lib/supabase-client";
+import { clearThemePendingSync } from "@/lib/theme";
 
 /** 清理服务端会话与本地登录态后整页跳转回首页 */
 export async function signOutAndRedirect(): Promise<void> {
@@ -14,6 +15,7 @@ export async function signOutAndRedirect(): Promise<void> {
   } catch {
     // 忽略退出异常，继续整页跳转
   } finally {
+    clearThemePendingSync();
     window.location.assign(withBase("/"));
   }
 }

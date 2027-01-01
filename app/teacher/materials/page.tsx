@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import UserMenu from "@/components/user-menu";
+import { BackLink } from "@/components/nav-link";
 import MaterialsManager, {
   type SeasonValue,
 } from "@/components/teacher/materials-manager";
@@ -71,9 +71,7 @@ function MaterialsHome() {
     <div className="max-w-5xl mx-auto space-y-6">
       <div className="flex items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <Link href="/teacher" className="text-sm text-blue-600 hover:underline">
-            ← 返回
-          </Link>
+          <BackLink href="/teacher" label="返回教师端" />
           <h1 className="text-2xl font-bold">材料池</h1>
         </div>
         <UserMenu />

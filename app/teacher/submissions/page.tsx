@@ -1,12 +1,12 @@
 "use client";
 
-import Link from "next/link";
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import SessionReview from "@/components/records/session-review";
 import UserMenu from "@/components/user-menu";
 import { apiFetch } from "@/lib/api-client";
 import { RequireAuth } from "@/lib/auth-client";
+import { BackLink } from "@/components/nav-link";
 import {
   DIRECTION_LABELS,
   type AssignmentRosterItem,
@@ -120,8 +120,11 @@ function AssignmentSubmissions({ id }: { id: string }) {
       });
       await loadAssignment();
       await openSubmission(selectedId);
-    } catch {
-      setReviewMessage({ tone: "error", text: "网络异常，保存失败" });
+    } catch (err) {
+      setReviewMessage({
+        tone: "error",
+        text: err instanceof Error && err.message ? err.message : "保存失败",
+      });
     } finally {
       setReviewPending(false);
     }
@@ -132,9 +135,7 @@ function AssignmentSubmissions({ id }: { id: string }) {
     return (
       <div className="space-y-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
         <p>{error || "作业不存在"}</p>
-        <Link href="/teacher/classes" className="text-blue-600 hover:underline">
-          返回班级列表
-        </Link>
+        <BackLink href="/teacher/classes" label="返回班级列表" />
       </div>
     );
   }
@@ -155,12 +156,10 @@ function AssignmentSubmissions({ id }: { id: string }) {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
-        <Link
+        <BackLink
           href={`/teacher/classes/detail/?id=${assignment.class_id}`}
-          className="text-sm text-blue-600 hover:underline"
-        >
-          ← 返回班级
-        </Link>
+          label="返回班级"
+        />
         <UserMenu />
       </div>
 

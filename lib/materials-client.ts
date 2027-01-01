@@ -1,4 +1,4 @@
-import { apiFetch } from "@/lib/api-client";
+import { apiFetch, errorMessage } from "@/lib/api-client";
 
 /** 通过 Edge Function 换取带签名的原文件地址并在新窗口打开 */
 export async function openMaterialFile(id: string): Promise<void> {
@@ -10,7 +10,7 @@ export async function openMaterialFile(id: string): Promise<void> {
       return;
     }
     window.open(data.url, "_blank", "noopener,noreferrer");
-  } catch {
-    window.alert("网络异常，获取文件失败，请稍后再试");
+  } catch (err) {
+    window.alert(errorMessage(err, "获取文件失败，请稍后再试"));
   }
 }

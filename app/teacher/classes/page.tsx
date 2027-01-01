@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import UserMenu from "@/components/user-menu";
-import { apiFetch } from "@/lib/api-client";
+import { BackLink, EnterChevron } from "@/components/nav-link";
+import { apiFetch, errorMessage } from "@/lib/api-client";
 import { RequireAuth } from "@/lib/auth-client";
 import type { ClassSummary } from "@/lib/classes-types";
 
@@ -76,8 +77,8 @@ function TeacherClasses() {
         return;
       }
       router.push(`/teacher/classes/detail/?id=${data.class.id}`);
-    } catch {
-      setCreateError("网络异常，创建班级失败，请稍后重试");
+    } catch (err) {
+      setCreateError(errorMessage(err, "创建班级失败，请稍后重试"));
     } finally {
       setCreating(false);
     }
@@ -87,9 +88,7 @@ function TeacherClasses() {
     <div className="mx-auto max-w-3xl space-y-4">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <Link href="/teacher" className="text-sm text-blue-600 hover:underline">
-            ← 返回
-          </Link>
+          <BackLink href="/teacher" label="返回教师端" />
           <h1 className="text-xl font-bold">班级与作业</h1>
         </div>
         <UserMenu />
@@ -181,7 +180,7 @@ function TeacherClasses() {
                   {item.assignment_count} 份作业
                 </div>
               </div>
-              <span className="text-sm text-blue-600">管理 →</span>
+              <EnterChevron />
             </Link>
           ))}
         </div>

@@ -15,7 +15,7 @@ import type {
   MaterialParseStatus,
   MaterialRow,
 } from "@/lib/material-types";
-import { apiFetch } from "@/lib/api-client";
+import { apiFetch, errorMessage } from "@/lib/api-client";
 import { openMaterialFile } from "@/lib/materials-client";
 import {
   DRAFT_REGIONS,
@@ -140,8 +140,8 @@ export default function MaterialWorkbench({
       setParseStatus("parsed");
       setNotice("AI 解析完成，请核对并编辑下方内容，确认无误后发布到题库。");
       await refreshChildren();
-    } catch {
-      setError("网络异常，请检查网络后重试");
+    } catch (err) {
+      setError(errorMessage(err, "解析失败，请稍后再试"));
       setParseStatus(material.parse_status === "confirmed" ? "confirmed" : "failed");
     } finally {
       setParsing(false);
@@ -332,8 +332,8 @@ export default function MaterialWorkbench({
           counts.handouts_skipped ?? 0
         } 份）。`,
       );
-    } catch {
-      setError("网络异常，请检查网络后重试");
+    } catch (err) {
+      setError(errorMessage(err, "发布失败，请稍后再试"));
     } finally {
       setPublishing(false);
     }

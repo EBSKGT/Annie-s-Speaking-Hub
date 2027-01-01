@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { apiFetch } from "@/lib/api-client";
+import { apiFetch, errorMessage } from "@/lib/api-client";
 import {
   availableQuestionCount,
   buildPracticeQueue,
@@ -174,8 +174,8 @@ export default function PracticeClient({
         return;
       }
       setDraft(null);
-    } catch {
-      setDraftError("网络异常，放弃草稿失败，请稍后重试");
+    } catch (err) {
+      setDraftError(errorMessage(err, "放弃草稿失败，请稍后重试"));
     } finally {
       setDiscardingDraft(false);
     }
@@ -219,8 +219,8 @@ export default function PracticeClient({
         return;
       }
       router.push(`/student/practice/session/?id=${data.session_id}`);
-    } catch {
-      setSetupError("网络异常，创建练习失败，请稍后重试");
+    } catch (err) {
+      setSetupError(errorMessage(err, "创建练习失败，请稍后重试"));
     } finally {
       setStarting(false);
     }

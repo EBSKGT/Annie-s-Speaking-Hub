@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import type { ReactNode } from "react";
+import { BackLink } from "@/components/nav-link";
 import ScoreFeedbackPanel from "@/components/practice/score-feedback-panel";
 import type { PracticeSessionDetail } from "@/lib/practice/types";
 
@@ -58,14 +58,7 @@ export default function SessionReview({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {headerExtra}
-          {backHref && (
-            <Link
-              href={backHref}
-              className="rounded border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
-            >
-              {backLabel}
-            </Link>
-          )}
+          {backHref && <BackLink href={backHref} label={backLabel} />}
         </div>
       </header>
 

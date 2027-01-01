@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { apiFetch } from "@/lib/api-client";
+import { apiFetch, errorMessage } from "@/lib/api-client";
 import { withBase } from "@/lib/base-path";
 import { supabase } from "@/lib/supabase-client";
 
 async function storeSupabaseSession(session: unknown): Promise<void> {
-  if (!session || typeof session !== "object") return;
+  if (!session || typeof session !== "object") {
+    throw new Error("登录接口未返回会话信息，请稍后重试");
+  }
   const value = session as {
     access_token?: unknown;
     refresh_token?: unknown;
@@ -15,12 +17,15 @@ async function storeSupabaseSession(session: unknown): Promise<void> {
     typeof value.access_token !== "string" ||
     typeof value.refresh_token !== "string"
   ) {
-    return;
+    throw new Error("登录接口返回的会话信息不完整，请稍后重试");
   }
-  await supabase.auth.setSession({
+  const { error } = await supabase.auth.setSession({
     access_token: value.access_token,
     refresh_token: value.refresh_token,
   });
+  if (error) {
+    throw new Error(`保存登录状态失败：${error.message}`);
+  }
 }
 
 type Mode = "login" | "register";
@@ -104,8 +109,8 @@ export default function Home() {
         return;
       }
       window.location.assign(withBase(homePathForRole(data.user.role)));
-    } catch {
-      setError("网络异常，请检查网络后重试");
+    } catch (err) {
+      setError(errorMessage(err, "登录失败，请检查网络后重试"));
     } finally {
       setPending(false);
     }
@@ -154,8 +159,8 @@ export default function Home() {
       setNotice(
         "验证码已发送（6 位数字），请查收邮箱（含垃圾箱），并在下方输入。",
       );
-    } catch {
-      setError("网络异常，请检查网络后重试");
+    } catch (err) {
+      setError(errorMessage(err, "发送验证码失败，请稍后再试"));
     } finally {
       setPending(false);
     }
@@ -183,8 +188,8 @@ export default function Home() {
       await storeSupabaseSession(data.session);
       // 整页跳转以确保登录态生效并清空旧路由缓存
       window.location.assign(withBase("/register/complete/"));
-    } catch {
-      setError("网络异常，请检查网络后重试");
+    } catch (err) {
+      setError(errorMessage(err, "验证码验证失败，请稍后重试"));
     } finally {
       setPending(false);
     }
@@ -208,8 +213,8 @@ export default function Home() {
       }
       setNotice(data.message ?? "验证码已重新发送，请查收邮箱");
       setCooldown(60);
-    } catch {
-      setError("网络异常，请检查网络后重试");
+    } catch (err) {
+      setError(errorMessage(err, "重新发送验证码失败，请稍后重试"));
     } finally {
       setResending(false);
     }
@@ -462,9 +467,22 @@ export default function Home() {
                   setError("");
                   setNotice("");
                 }}
-                className="text-slate-500 hover:underline"
+                aria-label="返回修改邮箱"
+                title="返回修改邮箱"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900"
               >
-                返回修改邮箱
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="h-5 w-5"
+                  aria-hidden="true"
+                >
+                  <path d="M15 6l-6 6 6 6" />
+                </svg>
               </button>
               <button
                 type="button"

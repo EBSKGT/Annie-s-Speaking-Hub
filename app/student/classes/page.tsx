@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import UserMenu from "@/components/user-menu";
-import { apiFetch } from "@/lib/api-client";
+import { BackLink } from "@/components/nav-link";
+import { apiFetch, errorMessage } from "@/lib/api-client";
 import { RequireAuth } from "@/lib/auth-client";
 import type { StudentClassItem } from "@/lib/classes-types";
 
@@ -77,8 +78,11 @@ function StudentClasses() {
       });
       setCode("");
       await loadClasses();
-    } catch {
-      setJoinMessage({ tone: "error", text: "网络异常，请稍后重试" });
+    } catch (err) {
+      setJoinMessage({
+        tone: "error",
+        text: errorMessage(err, "加入班级失败，请稍后重试"),
+      });
     } finally {
       setJoinPending(false);
     }
@@ -88,9 +92,7 @@ function StudentClasses() {
     <div className="mx-auto max-w-2xl space-y-4">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <Link href="/student" className="text-sm text-blue-600 hover:underline">
-            ← 返回
-          </Link>
+          <BackLink href="/student" label="返回学生端" />
           <h1 className="text-xl font-bold">我的班级</h1>
         </div>
         <UserMenu />

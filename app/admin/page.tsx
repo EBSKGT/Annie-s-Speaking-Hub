@@ -18,13 +18,13 @@ export default function AdminPage() {
                   href="/student"
                   className="rounded border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-100"
                 >
-                  学生练习
+                  学生端
                 </Link>
                 <Link
-                  href="/teacher/classes"
+                  href="/teacher"
                   className="rounded border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-100"
                 >
-                  班级与作业
+                  教师端
                 </Link>
                 <Link
                   href="/teacher/materials"

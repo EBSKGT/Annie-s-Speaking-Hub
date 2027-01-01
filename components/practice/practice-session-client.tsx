@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import SessionReview from "@/components/records/session-review";
-import { apiFetch } from "@/lib/api-client";
+import { BackLink, ForwardLink } from "@/components/nav-link";
+import { apiFetch, errorMessage } from "@/lib/api-client";
 import RecordingPanel from "./recording-panel";
 import ScoreFeedbackPanel from "./score-feedback-panel";
 import { releaseMicrophone } from "@/lib/practice/microphone";
@@ -203,8 +204,10 @@ export default function PracticeSessionClient({
       const updated = data.answer as PracticeAnswerDetail;
       replaceAnswer(updated);
       setTranscriptDraft(updated.transcript_final ?? "");
-    } catch {
-      setTranscriptError("网络异常，语音转写失败，可手动填写口语稿后确认");
+    } catch (err) {
+      setTranscriptError(
+        errorMessage(err, "语音转写失败，可手动填写口语稿后确认"),
+      );
     } finally {
       setBusy("");
     }
@@ -267,8 +270,8 @@ export default function PracticeSessionClient({
           }
         }
       }
-    } catch {
-      uploadError = "网络异常，录音上传失败，请重试";
+    } catch (err) {
+      uploadError = errorMessage(err, "录音上传失败，请重试");
     } finally {
       setBusy("");
     }
@@ -307,8 +310,8 @@ export default function PracticeSessionClient({
       replaceAnswer(updated);
       setTranscriptDraft(updated.transcript_final ?? "");
       return true;
-    } catch {
-      setTranscriptError("网络异常，保存口语稿失败，请稍后重试");
+    } catch (err) {
+      setTranscriptError(errorMessage(err, "保存口语稿失败，请稍后重试"));
       return false;
     } finally {
       setBusy("");
@@ -350,8 +353,8 @@ export default function PracticeSessionClient({
       const updated = data.answer as PracticeAnswerDetail;
       replaceAnswer(updated);
       setTranscriptDraft(updated.transcript_final ?? "");
-    } catch {
-      setTranscriptError("网络异常，操作失败，请稍后重试");
+    } catch (err) {
+      setTranscriptError(errorMessage(err, "操作失败，请稍后重试"));
     } finally {
       setBusy("");
     }
@@ -381,11 +384,11 @@ export default function PracticeSessionClient({
         return;
       }
       replaceAnswer(data.answer as PracticeAnswerDetail);
-    } catch {
+    } catch (err) {
       replaceAnswer({
         ...answer,
         scoring_status: "failed",
-        scoring_error: "网络异常，AI 评分失败，请稍后重试",
+        scoring_error: errorMessage(err, "AI 评分失败，请稍后重试"),
       });
     } finally {
       setBusy("");
@@ -414,8 +417,8 @@ export default function PracticeSessionClient({
         status: "completed",
         completed_at: new Date().toISOString(),
       }));
-    } catch {
-      setActionError("网络异常，保存记录失败，请重试");
+    } catch (err) {
+      setActionError(errorMessage(err, "保存记录失败，请重试"));
     } finally {
       setBusy("");
     }
@@ -524,17 +527,10 @@ export default function PracticeSessionClient({
         }
         backLabel={isAssignment ? "查看作业记录" : "返回练习首页"}
         headerExtra={
-          <button
-            type="button"
-            onClick={() =>
-              router.push(
-                isAssignment ? "/records/homework/" : "/records/practice/",
-              )
-            }
-            className="rounded border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
-          >
-            {isAssignment ? "我的作业记录" : "我的做题记录"}
-          </button>
+          <ForwardLink
+            href={isAssignment ? "/records/homework/" : "/records/practice/"}
+            label={isAssignment ? "我的作业记录" : "我的做题记录"}
+          />
         }
       />
     );
@@ -544,17 +540,12 @@ export default function PracticeSessionClient({
     return (
       <div className="space-y-3 rounded-lg border border-slate-200 bg-white p-6 text-center">
         <p className="text-sm text-slate-600">暂无可作答的题目</p>
-        <button
-          type="button"
-          onClick={() =>
-            router.push(
-              isAssignment ? "/records/homework/" : "/student/practice/",
-            )
-          }
-          className="text-sm text-blue-600 hover:underline"
-        >
-          返回
-        </button>
+        <div className="flex justify-center">
+          <BackLink
+            href={isAssignment ? "/records/homework/" : "/student/practice/"}
+            label="返回"
+          />
+        </div>
       </div>
     );
   }

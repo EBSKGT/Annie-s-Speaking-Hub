@@ -12,7 +12,8 @@ import {
 } from "react";
 import { useSearchParams } from "next/navigation";
 import UserMenu from "@/components/user-menu";
-import { apiFetch } from "@/lib/api-client";
+import { BackLink } from "@/components/nav-link";
+import { apiFetch, errorMessage } from "@/lib/api-client";
 import { RequireAuth } from "@/lib/auth-client";
 import {
   DIRECTION_LABELS,
@@ -161,8 +162,8 @@ function ClassDetail({ id }: { id: string }) {
       }
       setEditMessage({ tone: "success", text: "已保存" });
       await loadDetail();
-    } catch {
-      setEditMessage({ tone: "error", text: "网络异常，保存失败" });
+    } catch (err) {
+      setEditMessage({ tone: "error", text: errorMessage(err, "保存失败") });
     } finally {
       setEditPending(false);
     }
@@ -184,8 +185,8 @@ function ClassDetail({ id }: { id: string }) {
       }
       setEditMessage({ tone: "success", text: "班级码已更新" });
       await loadDetail();
-    } catch {
-      setEditMessage({ tone: "error", text: "网络异常，生成失败" });
+    } catch (err) {
+      setEditMessage({ tone: "error", text: errorMessage(err, "生成失败") });
     } finally {
       setEditPending(false);
     }
@@ -220,8 +221,8 @@ function ClassDetail({ id }: { id: string }) {
       }
       setBadgeMessage({ tone: "success", text: "班徽已更新" });
       await loadDetail();
-    } catch {
-      setBadgeMessage({ tone: "error", text: "网络异常，上传失败" });
+    } catch (err) {
+      setBadgeMessage({ tone: "error", text: errorMessage(err, "上传失败") });
     } finally {
       setBadgePending(false);
     }
@@ -308,8 +309,8 @@ function ClassDetail({ id }: { id: string }) {
       setCount(5);
       setShowAssign(false);
       await loadDetail();
-    } catch {
-      setAssignError("网络异常，布置作业失败，请稍后重试");
+    } catch (err) {
+      setAssignError(errorMessage(err, "布置作业失败，请稍后重试"));
     } finally {
       setAssignPending(false);
     }
@@ -320,9 +321,7 @@ function ClassDetail({ id }: { id: string }) {
     return (
       <div className="space-y-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
         <p>{error || "班级不存在"}</p>
-        <Link href="/teacher/classes" className="text-blue-600 hover:underline">
-          返回班级列表
-        </Link>
+        <BackLink href="/teacher/classes" label="返回班级列表" />
       </div>
     );
   }
@@ -332,12 +331,7 @@ function ClassDetail({ id }: { id: string }) {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
-        <Link
-          href="/teacher/classes"
-          className="text-sm text-blue-600 hover:underline"
-        >
-          ← 返回班级
-        </Link>
+        <BackLink href="/teacher/classes" label="返回班级列表" />
         <UserMenu />
       </div>
 
