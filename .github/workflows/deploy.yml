@@ -17,6 +17,10 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      # 公开的前端构建变量：优先读取 Repository Variables，兼容误放到 Secrets 的情况
+      NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL || secrets.NEXT_PUBLIC_SUPABASE_URL }}
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY || secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -30,11 +34,20 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Verify public build variables
+        run: |
+          if [ -z "${NEXT_PUBLIC_SUPABASE_URL:-}" ]; then
+            echo "::error::Repository variable NEXT_PUBLIC_SUPABASE_URL is empty. Configure it in Settings -> Secrets and variables -> Actions -> Variables."
+            exit 1
+          fi
+          if [ -z "${NEXT_PUBLIC_SUPABASE_ANON_KEY:-}" ]; then
+            echo "::error::Repository variable NEXT_PUBLIC_SUPABASE_ANON_KEY is empty. Configure it in Settings -> Secrets and variables -> Actions -> Variables."
+            exit 1
+          fi
+          echo "Public Supabase build variables detected (url length: ${#NEXT_PUBLIC_SUPABASE_URL}, key length: ${#NEXT_PUBLIC_SUPABASE_ANON_KEY})."
+
       - name: Build static site
         run: npm run build
-        env:
-          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
