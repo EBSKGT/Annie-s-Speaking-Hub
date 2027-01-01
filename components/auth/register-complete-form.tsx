@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
+import { apiFetch } from "@/lib/api-client";
+import { withBase } from "@/lib/base-path";
 type Role = "student" | "teacher" | "admin";
 
 function roleLabel(role: Role): string {
@@ -40,7 +42,7 @@ export default function RegisterCompleteForm({
 
     setPending(true);
     try {
-      const res = await fetch("/api/auth/register/complete", {
+      const res = await apiFetch("/api/auth/register/complete", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -60,9 +62,8 @@ export default function RegisterCompleteForm({
         return;
       }
       setNotice("注册成功，正在进入学生端…");
-      // 整页跳转以同步服务端登录态并清空旧路由缓存
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-      window.location.assign("/student");
+      // 整页跳转以同步登录态并清空旧路由缓存
+      window.location.assign(withBase("/student"));
     } catch {
       setError("网络异常，请检查网络后重试");
     } finally {

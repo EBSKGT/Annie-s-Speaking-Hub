@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import LogoutButton from "@/components/logout-button";
+import { apiFetch } from "@/lib/api-client";
 
 type Role = "student" | "teacher" | "admin";
 
@@ -117,7 +118,7 @@ export default function SettingsClient({
     try {
       const form = new FormData();
       form.append("file", file);
-      const res = await fetch("/api/settings/avatar", {
+      const res = await apiFetch("/api/settings/avatar", {
         method: "POST",
         body: form,
       });
@@ -157,7 +158,7 @@ export default function SettingsClient({
     }
     setInfoPending(true);
     try {
-      const res = await fetch("/api/settings/profile", {
+      const res = await apiFetch("/api/settings/profile", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -190,7 +191,7 @@ export default function SettingsClient({
     setScoreMessage(null);
     setScorePending(true);
     try {
-      const res = await fetch("/api/settings/target-score", {
+      const res = await apiFetch("/api/settings/target-score", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ target_score: targetScore }),
@@ -230,7 +231,7 @@ export default function SettingsClient({
     }
     setEmailPending(true);
     try {
-      const res = await fetch("/api/settings/email", {
+      const res = await apiFetch("/api/settings/email", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -290,7 +291,7 @@ export default function SettingsClient({
     }
     setPasswordPending(true);
     try {
-      const res = await fetch("/api/settings/password", {
+      const res = await apiFetch("/api/settings/password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

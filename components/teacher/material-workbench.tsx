@@ -15,6 +15,8 @@ import type {
   MaterialParseStatus,
   MaterialRow,
 } from "@/lib/material-types";
+import { apiFetch } from "@/lib/api-client";
+import { openMaterialFile } from "@/lib/materials-client";
 import {
   DRAFT_REGIONS,
   createEmptyDraft,
@@ -99,7 +101,7 @@ export default function MaterialWorkbench({
 
   async function refreshChildren() {
     try {
-      const res = await fetch("/api/materials", { cache: "no-store" });
+      const res = await apiFetch("/api/materials", { cache: "no-store" });
       const data = await res.json().catch(() => ({}));
       if (res.ok && Array.isArray(data.materials)) {
         setChildren(
@@ -122,7 +124,7 @@ export default function MaterialWorkbench({
     setParseStatus("parsing");
     setParseError("");
     try {
-      const res = await fetch(`/api/materials/${material.id}/parse`, {
+      const res = await apiFetch(`/api/materials/${material.id}/parse`, {
         method: "POST",
       });
       const data = await res.json().catch(() => ({}));
@@ -304,7 +306,7 @@ export default function MaterialWorkbench({
 
     setPublishing(true);
     try {
-      const res = await fetch(`/api/materials/${material.id}/publish`, {
+      const res = await apiFetch(`/api/materials/${material.id}/publish`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ draft: validated.data }),
@@ -381,14 +383,13 @@ export default function MaterialWorkbench({
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <a
-              href={`/api/materials/${material.id}/file`}
-              target="_blank"
-              rel="noreferrer"
+            <button
+              type="button"
+              onClick={() => void openMaterialFile(material.id)}
               className="rounded border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-100"
             >
               查看原文件
-            </a>
+            </button>
             <button
               type="button"
               onClick={handleParse}
@@ -428,14 +429,13 @@ export default function MaterialWorkbench({
                     {child.original_filename} · {formatFileSize(child.file_size)}
                   </span>
                 </div>
-                <a
-                  href={`/api/materials/${child.id}/file`}
-                  target="_blank"
-                  rel="noreferrer"
+                <button
+                  type="button"
+                  onClick={() => void openMaterialFile(child.id)}
                   className="text-blue-600 hover:underline text-xs"
                 >
                   查看 JSON
-                </a>
+                </button>
               </li>
             ))}
           </ul>

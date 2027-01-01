@@ -1,7 +1,8 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { apiFetch } from "@/lib/api-client";
 import RecordingPanel from "./recording-panel";
 import ScoreFeedbackPanel from "./score-feedback-panel";
 import { releaseMicrophone } from "@/lib/practice/microphone";
@@ -152,7 +153,7 @@ export default function PracticeSessionClient({
 
   async function persistProgress(index: number) {
     try {
-      await fetch(`/api/practice/sessions/${session.id}`, {
+      await apiFetch(`/api/practice/sessions/${session.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "progress", current_index: index }),
@@ -166,7 +167,7 @@ export default function PracticeSessionClient({
     setBusy("transcribe");
     setTranscriptError("");
     try {
-      const res = await fetch(
+      const res = await apiFetch(
         `/api/practice/sessions/${session.id}/answers/${answerId}/transcribe`,
         { method: "POST" },
       );
@@ -198,7 +199,7 @@ export default function PracticeSessionClient({
     try {
       const size = blob.size;
       const base = `/api/practice/sessions/${session.id}/answers/${answerId}/audio`;
-      const prepRes = await fetch(base, {
+      const prepRes = await apiFetch(base, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -223,7 +224,7 @@ export default function PracticeSessionClient({
         if (!putRes.ok) {
           uploadError = `录音上传失败（HTTP ${putRes.status}），请重试`;
         } else {
-          const confirmRes = await fetch(base, {
+          const confirmRes = await apiFetch(base, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -267,7 +268,7 @@ export default function PracticeSessionClient({
     setBusy(confirm ? "confirm" : "save-transcript");
     setTranscriptError("");
     try {
-      const res = await fetch(
+      const res = await apiFetch(
         `/api/practice/sessions/${session.id}/answers/${answer.id}`,
         {
           method: "PATCH",
@@ -308,7 +309,7 @@ export default function PracticeSessionClient({
     setBusy("unconfirm");
     setTranscriptError("");
     try {
-      const res = await fetch(
+      const res = await apiFetch(
         `/api/practice/sessions/${session.id}/answers/${answer.id}`,
         {
           method: "PATCH",
@@ -344,7 +345,7 @@ export default function PracticeSessionClient({
     setBusy("score");
     setTranscriptError("");
     try {
-      const res = await fetch(
+      const res = await apiFetch(
         `/api/practice/sessions/${session.id}/answers/${answer.id}/score`,
         { method: "POST" },
       );
@@ -375,7 +376,7 @@ export default function PracticeSessionClient({
     await flushTranscriptDraft(currentAnswer, transcriptDraft);
     setBusy("complete");
     try {
-      const res = await fetch(`/api/practice/sessions/${session.id}`, {
+      const res = await apiFetch(`/api/practice/sessions/${session.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "complete" }),
@@ -431,7 +432,7 @@ export default function PracticeSessionClient({
     await flushTranscriptDraft(answer, transcriptDraft);
     setBusy("skip");
     try {
-      const res = await fetch(
+      const res = await apiFetch(
         `/api/practice/sessions/${session.id}/answers/${answer.id}`,
         {
           method: "PATCH",
@@ -460,7 +461,7 @@ export default function PracticeSessionClient({
     await flushTranscriptDraft(currentAnswer, transcriptDraft);
     setBusy("exit");
     try {
-      await fetch(`/api/practice/sessions/${session.id}`, {
+      await apiFetch(`/api/practice/sessions/${session.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

@@ -1,0 +1,33 @@
+# Supabase Edge Functions 配置
+# 所有函数都在函数内部用用户的 Supabase Auth JWT 做鉴权（并统一处理 CORS / JSON 错误），
+# 因此这里关闭网关层的 verify_jwt，避免网关直接返回非 JSON 的 401 导致浏览器报 CORS 错误。
+
+[functions.auth]
+verify_jwt = false
+
+[functions.account]
+verify_jwt = false
+
+[functions.admin]
+verify_jwt = false
+
+[functions.materials]
+verify_jwt = false
+
+[functions.materials-parse]
+verify_jwt = false
+
+[functions.materials-publish]
+verify_jwt = false
+
+[functions.learning]
+verify_jwt = false
+
+[functions.practice]
+verify_jwt = false
+
+[functions.practice-transcribe]
+verify_jwt = false
+
+[functions.practice-score]
+verify_jwt = false

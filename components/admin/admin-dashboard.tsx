@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { apiFetch } from "@/lib/api-client";
 import type {
   AdminUserRole,
   AdminUserRow,
@@ -59,8 +60,8 @@ export default function AdminDashboard({
     setRefreshing(true);
     try {
       const [usersRes, codesRes] = await Promise.all([
-        fetch("/api/admin/users", { cache: "no-store" }),
-        fetch("/api/admin/invite-codes", { cache: "no-store" }),
+        apiFetch("/api/admin/users", { cache: "no-store" }),
+        apiFetch("/api/admin/invite-codes", { cache: "no-store" }),
       ]);
       const usersData = await usersRes.json().catch(() => ({}));
       const codesData = await codesRes.json().catch(() => ({}));
@@ -111,7 +112,7 @@ export default function AdminDashboard({
     setError("");
     setBusyUserId(id);
     try {
-      const res = await fetch(`/api/admin/users/${id}/approve`, {
+      const res = await apiFetch(`/api/admin/users/${id}/approve`, {
         method: "POST",
       });
       const data = await res.json().catch(() => ({}));
@@ -135,7 +136,7 @@ export default function AdminDashboard({
     setCopied(false);
     setCreating(true);
     try {
-      const res = await fetch("/api/admin/invite-codes", {
+      const res = await apiFetch("/api/admin/invite-codes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({}),

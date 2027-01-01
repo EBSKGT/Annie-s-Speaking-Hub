@@ -1,6 +1,27 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { apiFetch } from "@/lib/api-client";
+import { withBase } from "@/lib/base-path";
+import { supabase } from "@/lib/supabase-client";
+
+async function storeSupabaseSession(session: unknown): Promise<void> {
+  if (!session || typeof session !== "object") return;
+  const value = session as {
+    access_token?: unknown;
+    refresh_token?: unknown;
+  };
+  if (
+    typeof value.access_token !== "string" ||
+    typeof value.refresh_token !== "string"
+  ) {
+    return;
+  }
+  await supabase.auth.setSession({
+    access_token: value.access_token,
+    refresh_token: value.refresh_token,
+  });
+}
 
 type Mode = "login" | "register";
 type RegisterStep = "form" | "otp";
@@ -62,16 +83,12 @@ export default function Home() {
 
     setPending(true);
     try {
-      const res = await fetch("/api/auth/login", {
+      const res = await apiFetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ account: email.trim(), password }),
       });
       const data = await res.json().catch(() => ({}));
-      if (res.ok && data.registrationIncomplete) {
-        window.location.assign(data.next ?? "/register/complete");
-        return;
-      }
       if (!res.ok) {
         setError(data.error ?? "登录失败，请稍后再试");
         if (data.code === "email_not_confirmed") {
@@ -81,7 +98,12 @@ export default function Home() {
         }
         return;
       }
-      window.location.assign(homePathForRole(data.user.role));
+      await storeSupabaseSession(data.session);
+      if (data.registrationIncomplete) {
+        window.location.assign(withBase(data.next ?? "/register/complete/"));
+        return;
+      }
+      window.location.assign(withBase(homePathForRole(data.user.role)));
     } catch {
       setError("网络异常，请检查网络后重试");
     } finally {
@@ -108,7 +130,7 @@ export default function Home() {
 
     setPending(true);
     try {
-      const res = await fetch("/api/auth/register/start", {
+      const res = await apiFetch("/api/auth/register/start", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -148,7 +170,7 @@ export default function Home() {
     }
     setPending(true);
     try {
-      const res = await fetch("/api/auth/register/verify-otp", {
+      const res = await apiFetch("/api/auth/register/verify-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: otpEmail, token: otp.trim() }),
@@ -158,9 +180,9 @@ export default function Home() {
         setError(data.error ?? "验证码验证失败，请稍后重试");
         return;
       }
-      // 整页跳转以确保注册 Cookie 生效并清空旧路由缓存
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-      window.location.assign("/register/complete");
+      await storeSupabaseSession(data.session);
+      // 整页跳转以确保登录态生效并清空旧路由缓存
+      window.location.assign(withBase("/register/complete/"));
     } catch {
       setError("网络异常，请检查网络后重试");
     } finally {
@@ -174,7 +196,7 @@ export default function Home() {
     setNotice("");
     setResending(true);
     try {
-      const res = await fetch("/api/auth/register/resend", {
+      const res = await apiFetch("/api/auth/register/resend", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: otpEmail }),

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { apiFetch } from "@/lib/api-client";
 
 export default function AuthCallbackPage() {
   const [status, setStatus] = useState<"loading" | "success" | "error">(
@@ -28,7 +29,7 @@ export default function AuthCallbackPage() {
           "确认链接无效或已过期，请返回个人设置重新发送邮箱确认邮件。",
         );
       }
-      const res = await fetch("/api/auth/callback", {
+      const res = await apiFetch("/api/auth/callback", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

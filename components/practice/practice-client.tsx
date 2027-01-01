@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { apiFetch } from "@/lib/api-client";
 import {
   availableQuestionCount,
   buildPracticeQueue,
@@ -58,7 +59,7 @@ export default function PracticeClient({
   // 加载 P1 当季新题 + 上季老题
   useEffect(() => {
     let active = true;
-    fetch("/api/practice/topics?part=1", { cache: "no-store" })
+    apiFetch("/api/practice/topics?part=1", { cache: "no-store" })
       .then(async (res) => {
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
@@ -87,7 +88,7 @@ export default function PracticeClient({
   // 加载数据库中的未完成练习草稿（in_progress）
   useEffect(() => {
     let active = true;
-    fetch("/api/practice/sessions", { cache: "no-store" })
+    apiFetch("/api/practice/sessions", { cache: "no-store" })
       .then(async (res) => {
         const data = await res.json().catch(() => ({}));
         if (!res.ok) return;
@@ -135,7 +136,7 @@ export default function PracticeClient({
 
   function handleResumeDraft() {
     if (!draft) return;
-    router.push(`/student/practice/session/${draft.id}`);
+    router.push(`/student/practice/session/?id=${draft.id}`);
   }
 
   async function handleDiscardDraft() {
@@ -143,7 +144,7 @@ export default function PracticeClient({
     setDraftError("");
     setDiscardingDraft(true);
     try {
-      const res = await fetch(`/api/practice/sessions/${draft.id}`, {
+      const res = await apiFetch(`/api/practice/sessions/${draft.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "abandon" }),
@@ -184,7 +185,7 @@ export default function PracticeClient({
     setStarting(true);
     setSetupError("");
     try {
-      const res = await fetch("/api/practice/sessions", {
+      const res = await apiFetch("/api/practice/sessions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -199,7 +200,7 @@ export default function PracticeClient({
         return;
       }
       // 进入独立的全屏专注做题页面
-      router.push(`/student/practice/session/${data.session_id}`);
+      router.push(`/student/practice/session/?id=${data.session_id}`);
     } catch {
       setSetupError("网络异常，创建练习失败，请稍后重试");
     } finally {

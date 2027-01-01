@@ -28,6 +28,8 @@ import {
   type MaterialPart,
 } from "@/lib/material-rules";
 import type { MaterialParseStatus, MaterialRow } from "@/lib/material-types";
+import { apiFetch } from "@/lib/api-client";
+import { openMaterialFile } from "@/lib/materials-client";
 
 const CONCURRENCY = 3;
 
@@ -363,7 +365,7 @@ export default function MaterialsManager({
   async function uploadSingle(item: UploadItem): Promise<boolean> {
     updateItem(item.id, { status: "uploading", progress: 0, error: "" });
     try {
-      const signRes = await fetch("/api/materials/upload-url", {
+      const signRes = await apiFetch("/api/materials/upload-url", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ filename: item.file.name, size: item.file.size }),
@@ -378,7 +380,7 @@ export default function MaterialsManager({
       });
       updateItem(item.id, { progress: 100, status: "saving" });
 
-      const createRes = await fetch("/api/materials", {
+      const createRes = await apiFetch("/api/materials", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -480,7 +482,7 @@ export default function MaterialsManager({
     setSavingSeasonId(seasonEdit.id);
     setSeasonError("");
     try {
-      const res = await fetch(`/api/materials/${seasonEdit.id}`, {
+      const res = await apiFetch(`/api/materials/${seasonEdit.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -537,7 +539,7 @@ export default function MaterialsManager({
     setDeleting(true);
     setDeleteError("");
     try {
-      const res = await fetch(`/api/materials/${deleteTarget.id}`, {
+      const res = await apiFetch(`/api/materials/${deleteTarget.id}`, {
         method: "DELETE",
       });
       const data = await res.json().catch(() => ({}));
@@ -1172,20 +1174,19 @@ export default function MaterialsManager({
                       {material.created_at.slice(0, 10)}
                     </td>
                     <td className="py-2 pr-3">
-                      <a
-                        href={`/api/materials/${material.id}/file`}
-                        target="_blank"
-                        rel="noreferrer"
+                      <button
+                        type="button"
+                        onClick={() => void openMaterialFile(material.id)}
                         className="text-blue-600 hover:underline"
                       >
                         {material.is_original ? "查看原文件" : "查看文件"}
-                      </a>
+                      </button>
                     </td>
                     <td className="py-2">
                       <div className="flex items-center gap-2">
                         {material.is_original && (
                           <Link
-                            href={`/teacher/materials/${material.id}`}
+                            href={`/teacher/materials/detail/?id=${material.id}`}
                             className="text-blue-600 hover:underline whitespace-nowrap"
                           >
                             {material.parse_status === "confirmed"
