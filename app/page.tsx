@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
 
 type Mode = "login" | "register";
 type RegisterRole = "student" | "teacher";
@@ -13,7 +12,6 @@ function homePathForRole(role: string) {
 }
 
 export default function Home() {
-  const router = useRouter();
   const [mode, setMode] = useState<Mode>("login");
   const [registerRole, setRegisterRole] = useState<RegisterRole>("student");
   const [username, setUsername] = useState("");
@@ -91,7 +89,8 @@ export default function Home() {
         return;
       }
 
-      router.push(homePathForRole(data.user.role));
+      // 使用整页跳转，避免 Next 客户端路由缓存展示旧的角色/审批数据
+      window.location.assign(homePathForRole(data.user.role));
     } catch {
       setError("网络异常，请检查网络后重试");
     } finally {

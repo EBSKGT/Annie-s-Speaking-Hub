@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type {
   AdminUserRole,
   AdminUserRow,
@@ -43,12 +43,69 @@ export default function AdminDashboard({
   const [users, setUsers] = useState(initialUsers);
   const [inviteCodes, setInviteCodes] = useState(initialInviteCodes);
   const [error, setError] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
+  const [lastRefreshedAt, setLastRefreshedAt] = useState("");
   const [busyUserId, setBusyUserId] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
   const [latestCode, setLatestCode] = useState("");
   const [copied, setCopied] = useState(false);
 
   const pendingCount = users.filter((u) => !u.is_approved).length;
+  const pendingTeachers = users.filter(
+    (u) => u.role === "teacher" && !u.is_approved && u.is_active,
+  );
+
+  const refreshAll = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      const [usersRes, codesRes] = await Promise.all([
+        fetch("/api/admin/users", { cache: "no-store" }),
+        fetch("/api/admin/invite-codes", { cache: "no-store" }),
+      ]);
+      const usersData = await usersRes.json().catch(() => ({}));
+      const codesData = await codesRes.json().catch(() => ({}));
+      if (!usersRes.ok) {
+        throw new Error(usersData.error ?? "刷新用户列表失败");
+      }
+      if (!codesRes.ok) {
+        throw new Error(codesData.error ?? "刷新邀请码失败");
+      }
+      setUsers(Array.isArray(usersData.users) ? usersData.users : []);
+      setInviteCodes(
+        Array.isArray(codesData.inviteCodes) ? codesData.inviteCodes : [],
+      );
+      setLastRefreshedAt(new Date().toLocaleTimeString());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "刷新失败，请稍后重试");
+    } finally {
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    // 首次进入以及切回页面/浏览器前进后退时自动刷新，避免看到过期的待审批列表
+    const timer = window.setTimeout(() => {
+      void refreshAll();
+    }, 0);
+    const onFocus = () => {
+      void refreshAll();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void refreshAll();
+    };
+    const onPageShow = () => {
+      void refreshAll();
+    };
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("pageshow", onPageShow);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("pageshow", onPageShow);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [refreshAll]);
 
   async function approveUser(id: number) {
     setError("");
@@ -65,6 +122,7 @@ export default function AdminDashboard({
       setUsers((prev) =>
         prev.map((u) => (u.id === id ? { ...u, is_approved: true } : u)),
       );
+      await refreshAll();
     } catch {
       setError("网络异常，请稍后重试");
     } finally {
@@ -90,6 +148,7 @@ export default function AdminDashboard({
       const created: TeacherInviteCodeRow = data.inviteCode;
       setInviteCodes((prev) => [created, ...prev]);
       setLatestCode(created.code);
+      void refreshAll();
     } catch {
       setError("网络异常，请稍后重试");
     } finally {
@@ -114,6 +173,74 @@ export default function AdminDashboard({
           {error}
         </p>
       )}
+
+      <section className="bg-white rounded-lg shadow p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold">待审批教师申请</h2>
+            <p className="text-sm text-slate-500">
+              {pendingTeachers.length > 0
+                ? `有 ${pendingTeachers.length} 个教师账号等待审批`
+                : "暂无待审批的教师申请"}
+            </p>
+          </div>
+          <div className="flex items-center gap-3">
+            {lastRefreshedAt && (
+              <span className="text-xs text-slate-400">
+                最近刷新：{lastRefreshedAt}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => void refreshAll()}
+              disabled={refreshing}
+              className="rounded border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-100 disabled:opacity-60"
+            >
+              {refreshing ? "刷新中…" : "刷新列表"}
+            </button>
+          </div>
+        </div>
+
+        {pendingTeachers.length > 0 ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="text-slate-500 border-b">
+                <tr>
+                  <th className="py-2 pr-3 font-medium">用户名</th>
+                  <th className="py-2 pr-3 font-medium">姓名</th>
+                  <th className="py-2 pr-3 font-medium">注册日期</th>
+                  <th className="py-2 font-medium">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pendingTeachers.map((u) => (
+                  <tr key={u.id} className="border-b last:border-b-0">
+                    <td className="py-2 pr-3 font-medium">{u.username}</td>
+                    <td className="py-2 pr-3">{u.display_name}</td>
+                    <td className="py-2 pr-3 text-slate-500">
+                      {formatDate(u.created_at)}
+                    </td>
+                    <td className="py-2">
+                      <button
+                        type="button"
+                        onClick={() => approveUser(u.id)}
+                        disabled={busyUserId === u.id}
+                        className="rounded bg-blue-600 px-3 py-1 text-xs text-white hover:bg-blue-700 disabled:opacity-60"
+                      >
+                        {busyUserId === u.id ? "处理中…" : "审批通过"}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="text-sm text-slate-400">
+            新教师使用邀请码注册后会出现在这里。
+          </p>
+        )}
+      </section>
 
       <section className="bg-white rounded-lg shadow p-5 space-y-4">
         <div className="flex items-center justify-between">
@@ -230,6 +357,7 @@ export default function AdminDashboard({
               <tr>
                 <th className="py-2 pr-3 font-medium">邀请码</th>
                 <th className="py-2 pr-3 font-medium">使用次数</th>
+                <th className="py-2 pr-3 font-medium">使用者</th>
                 <th className="py-2 pr-3 font-medium">有效期至</th>
                 <th className="py-2 pr-3 font-medium">状态</th>
                 <th className="py-2 font-medium">创建日期</th>
@@ -238,11 +366,26 @@ export default function AdminDashboard({
             <tbody>
               {inviteCodes.map((c) => {
                 const status = inviteStatus(c);
+                const uses = c.used_by ?? [];
                 return (
                   <tr key={c.id} className="border-b last:border-b-0">
                     <td className="py-2 pr-3 font-mono font-medium">{c.code}</td>
                     <td className="py-2 pr-3">
                       {c.used_count} / {c.max_uses}
+                    </td>
+                    <td className="py-2 pr-3 text-slate-500">
+                      {uses.length > 0 ? (
+                        <div className="space-y-0.5">
+                          {uses.map((use) => (
+                            <div key={use.user_id}>
+                              {use.display_name}（{use.username}）·
+                              {formatDate(use.used_at)}
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-slate-400">尚未使用</span>
+                      )}
                     </td>
                     <td className="py-2 pr-3 text-slate-500">
                       {formatDate(c.expires_at)}
@@ -262,7 +405,7 @@ export default function AdminDashboard({
               })}
               {inviteCodes.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="py-6 text-center text-slate-400">
+                  <td colSpan={6} className="py-6 text-center text-slate-400">
                     暂无邀请码
                   </td>
                 </tr>

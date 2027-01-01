@@ -12,6 +12,13 @@ export type AdminUserRow = {
   created_at: string;
 };
 
+export type InviteCodeUseRow = {
+  user_id: number;
+  username: string;
+  display_name: string;
+  used_at: string;
+};
+
 export type TeacherInviteCodeRow = {
   id: string;
   code: string;
@@ -20,4 +27,5 @@ export type TeacherInviteCodeRow = {
   expires_at: string | null;
   is_active: boolean;
   created_at: string;
+  used_by: InviteCodeUseRow[];
 };

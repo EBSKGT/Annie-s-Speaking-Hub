@@ -88,6 +88,7 @@ export async function POST(request: Request) {
           ...row,
           expires_at: row.expires_at.toISOString(),
           created_at: row.created_at.toISOString(),
+          used_by: [],
         },
       },
       { status: 201 },

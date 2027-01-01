@@ -87,6 +87,7 @@ export async function POST(request: Request) {
     const passwordHash = await hashPassword(password);
 
     const result = await db.begin<TxResult>(async (tx) => {
+      let inviteCodeId: string | null = null;
       if (role === "teacher") {
         const codes = await tx<{ id: string }[]>`
           SELECT id
@@ -100,6 +101,7 @@ export async function POST(request: Request) {
         if (codes.length === 0) {
           return { error: "邀请码无效、已过期或已用完", status: 400 };
         }
+        inviteCodeId = codes[0].id;
       }
 
       const rows = await tx<{ id: number; username: string }[]>`
@@ -119,11 +121,15 @@ export async function POST(request: Request) {
         VALUES (${userRow.id}, ${displayName}, ${role}, ${isApproved})
       `;
 
-      if (role === "teacher") {
+      if (role === "teacher" && inviteCodeId) {
         await tx`
           UPDATE teacher_invite_codes
           SET used_count = used_count + 1
-          WHERE code = ${inviteCode}
+          WHERE id = ${inviteCodeId}
+        `;
+        await tx`
+          INSERT INTO teacher_invite_code_uses (code_id, code, user_id)
+          VALUES (${inviteCodeId}, ${inviteCode}, ${userRow.id})
         `;
       }
 

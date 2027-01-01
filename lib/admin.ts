@@ -60,6 +60,14 @@ export async function listAdminUsers(): Promise<AdminUserRow[]> {
   return rows.map((row) => ({ ...row, created_at: toIsoString(row.created_at) }));
 }
 
+type InviteCodeUseDbRow = {
+  code_id: string;
+  user_id: number;
+  username: string;
+  display_name: string;
+  used_at: Date | string;
+};
+
 export async function listTeacherInviteCodes(): Promise<TeacherInviteCodeRow[]> {
   const db = await getDb();
   const rows = await db<InviteCodeDbRow[]>`
@@ -68,9 +76,28 @@ export async function listTeacherInviteCodes(): Promise<TeacherInviteCodeRow[]> 
     ORDER BY created_at DESC
     LIMIT 30
   `;
+  const useRows = await db<InviteCodeUseDbRow[]>`
+    SELECT u.code_id, u.user_id, us.username, p.display_name, u.used_at
+    FROM teacher_invite_code_uses u
+    JOIN users us ON us.id = u.user_id
+    JOIN profiles p ON p.id = u.user_id
+    ORDER BY u.used_at DESC
+  `;
+  const usesByCode = new Map<string, TeacherInviteCodeRow["used_by"]>();
+  for (const use of useRows) {
+    const list = usesByCode.get(use.code_id) ?? [];
+    list.push({
+      user_id: use.user_id,
+      username: use.username,
+      display_name: use.display_name,
+      used_at: toIsoString(use.used_at),
+    });
+    usesByCode.set(use.code_id, list);
+  }
   return rows.map((row) => ({
     ...row,
     expires_at: row.expires_at ? toIsoString(row.expires_at) : null,
     created_at: toIsoString(row.created_at),
+    used_by: usesByCode.get(row.id) ?? [],
   }));
 }
