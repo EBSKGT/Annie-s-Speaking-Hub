@@ -19,6 +19,22 @@ export const MATERIAL_SOURCES = [
 
 export type MaterialSource = (typeof MATERIAL_SOURCES)[number]["value"];
 
+export const MATERIAL_ORIGINS = [
+  { value: "human", label: "人工原创" },
+  { value: "ai", label: "AI 生成" },
+] as const;
+
+export type MaterialOrigin = (typeof MATERIAL_ORIGINS)[number]["value"];
+
+export const MATERIAL_CONTENT_TYPES = [
+  { value: "question", label: "题目" },
+  { value: "corpus", label: "语料" },
+  { value: "handout", label: "讲义" },
+] as const;
+
+export type MaterialContentType =
+  (typeof MATERIAL_CONTENT_TYPES)[number]["value"];
+
 export const ALLOWED_MATERIAL_EXTENSIONS = ["docx", "pdf", "txt", "md"] as const;
 
 export const MAX_MATERIAL_FILE_SIZE = 20 * 1024 * 1024; // 20MB
@@ -55,6 +71,23 @@ export function getMaterialPartLabel(part: number): string {
 export function getMaterialSourceLabel(source: string): string {
   return (
     MATERIAL_SOURCES.find((item) => item.value === source)?.label ?? source
+  );
+}
+
+export function isMaterialOrigin(value: unknown): value is MaterialOrigin {
+  return value === "human" || value === "ai";
+}
+
+export function getMaterialOriginLabel(origin: string): string {
+  return (
+    MATERIAL_ORIGINS.find((item) => item.value === origin)?.label ?? origin
+  );
+}
+
+export function getMaterialContentTypeLabel(contentType: string): string {
+  return (
+    MATERIAL_CONTENT_TYPES.find((item) => item.value === contentType)?.label ??
+    contentType
   );
 }
 
@@ -99,11 +132,15 @@ export function validateMaterialMetadata(input: {
   has_questions: unknown;
   has_corpus: unknown;
   has_handout: unknown;
+  origin: unknown;
 }): string | null {
   const title = typeof input.title === "string" ? input.title.trim() : "";
   if (!title) return "请填写标题";
   if (title.length > 200) return "标题不能超过 200 个字";
   if (!isMaterialPart(input.part)) return "请选择题型（P1/P2/P3）";
+  if (!isMaterialOrigin(input.origin)) {
+    return "请选择内容来源（人工原创 / AI 生成）";
+  }
   if (typeof input.has_questions !== "boolean") {
     return "请选择“是否包含题目”";
   }

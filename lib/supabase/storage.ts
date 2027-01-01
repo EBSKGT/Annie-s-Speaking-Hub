@@ -86,8 +86,25 @@ export async function createMaterialDownloadUrl(path: string): Promise<string> {
 }
 
 export async function removeMaterialObject(path: string): Promise<void> {
-  const { error } = await getSupabase()
-    .storage.from(MATERIALS_BUCKET)
-    .remove([path]);
-  if (error) throw error;
+  await removeStorageObjects([{ bucket: MATERIALS_BUCKET, path }]);
+}
+
+/** 批量清理 Storage 对象（按 bucket 分组），自动跳过空路径并去重 */
+export async function removeStorageObjects(
+  objects: { bucket: string; path: string | null }[],
+): Promise<void> {
+  const grouped = new Map<string, Set<string>>();
+  for (const item of objects) {
+    if (!item.path) continue;
+    const bucket = item.bucket || MATERIALS_BUCKET;
+    if (!grouped.has(bucket)) grouped.set(bucket, new Set());
+    grouped.get(bucket)!.add(item.path);
+  }
+
+  for (const [bucket, paths] of grouped) {
+    const { error } = await getSupabase()
+      .storage.from(bucket)
+      .remove(Array.from(paths));
+    if (error) throw error;
+  }
 }

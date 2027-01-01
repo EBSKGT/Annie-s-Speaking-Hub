@@ -10,15 +10,17 @@ import {
 } from "react";
 import {
   ALLOWED_MATERIAL_EXTENSIONS,
+  MATERIAL_ORIGINS,
   MATERIAL_PARTS,
-  MATERIAL_SOURCES,
   formatFileSize,
   getFileExtension,
+  getMaterialContentTypeLabel,
   getMaterialMimeType,
+  getMaterialOriginLabel,
   getMaterialPartLabel,
-  getMaterialSourceLabel,
   validateMaterialFile,
   validateMaterialMetadata,
+  type MaterialOrigin,
   type MaterialPart,
 } from "@/lib/material-rules";
 import type { MaterialParseStatus, MaterialRow } from "@/lib/material-types";
@@ -49,6 +51,7 @@ type UploadItem = {
   file: File;
   title: string;
   part: MaterialPart | null;
+  origin: MaterialOrigin | null;
   hasQuestions: boolean | null;
   hasCorpus: boolean | null;
   hasHandout: boolean | null;
@@ -74,6 +77,7 @@ function createUploadItem(file: File): UploadItem {
     file,
     title: file.name.replace(/\.[^.]+$/, "") || file.name,
     part: null,
+    origin: null,
     hasQuestions: null,
     hasCorpus: null,
     hasHandout: null,
@@ -87,6 +91,7 @@ function metadataErrorFor(item: UploadItem): string | null {
   return validateMaterialMetadata({
     title: item.title,
     part: item.part,
+    origin: item.origin,
     has_questions: item.hasQuestions,
     has_corpus: item.hasCorpus,
     has_handout: item.hasHandout,
@@ -182,6 +187,49 @@ function BooleanChoice({
   );
 }
 
+function OriginChoice({
+  name,
+  value,
+  onChange,
+  disabled,
+}: {
+  name: string;
+  value: MaterialOrigin | null;
+  onChange: (value: MaterialOrigin) => void;
+  disabled: boolean;
+}) {
+  return (
+    <div>
+      <div className="text-xs text-slate-500 mb-1">内容来源（必选）</div>
+      <div className="flex flex-wrap gap-2">
+        {MATERIAL_ORIGINS.map((origin) => (
+          <label
+            key={origin.value}
+            className={`inline-flex items-center gap-1.5 rounded border px-2.5 py-1.5 text-sm cursor-pointer ${
+              value === origin.value
+                ? "border-blue-500 bg-blue-50 text-blue-700"
+                : "border-slate-300 bg-white"
+            } ${disabled ? "opacity-60 cursor-not-allowed" : ""}`}
+          >
+            <input
+              type="radio"
+              name={name}
+              checked={value === origin.value}
+              onChange={() => onChange(origin.value)}
+              disabled={disabled}
+              className="accent-blue-600"
+            />
+            {origin.label}
+          </label>
+        ))}
+      </div>
+      {value === null && !disabled && (
+        <p className="text-[11px] text-amber-600 mt-1">未选择</p>
+      )}
+    </div>
+  );
+}
+
 function StatusBadge({ item }: { item: UploadItem }) {
   let label = "待上传";
   let className = "bg-slate-100 text-slate-600";
@@ -224,7 +272,10 @@ export default function MaterialsManager({
   const [notice, setNotice] = useState("");
   const [partFilter, setPartFilter] = useState("all");
   const [contentFilter, setContentFilter] = useState("all");
-  const [sourceFilter, setSourceFilter] = useState("all");
+  const [originFilter, setOriginFilter] = useState("all");
+  const [deleteTarget, setDeleteTarget] = useState<MaterialRow | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const accept = ALLOWED_MATERIAL_EXTENSIONS.map((ext) => `.${ext}`).join(",");
@@ -240,7 +291,7 @@ export default function MaterialsManager({
       if (partFilter !== "all" && String(material.part) !== partFilter) {
         return false;
       }
-      if (sourceFilter !== "all" && material.source !== sourceFilter) {
+      if (originFilter !== "all" && material.origin !== originFilter) {
         return false;
       }
       if (contentFilter === "questions" && !material.has_questions) {
@@ -254,7 +305,7 @@ export default function MaterialsManager({
       }
       return true;
     });
-  }, [materials, partFilter, contentFilter, sourceFilter]);
+  }, [materials, partFilter, contentFilter, originFilter]);
 
   function updateItem(id: string, patch: Partial<UploadItem>) {
     setItems((prev) =>
@@ -312,6 +363,7 @@ export default function MaterialsManager({
           size: item.file.size,
           storagePath: signData.storagePath,
           part: item.part,
+          origin: item.origin,
           has_questions: item.hasQuestions,
           has_corpus: item.hasCorpus,
           has_handout: item.hasHandout,
@@ -380,13 +432,67 @@ export default function MaterialsManager({
     }
   }
 
+  function openDeleteConfirm(material: MaterialRow) {
+    setDeleteError("");
+    setDeleteTarget(material);
+  }
+
+  function closeDeleteConfirm() {
+    if (deleting) return;
+    setDeleteTarget(null);
+    setDeleteError("");
+  }
+
+  async function handleConfirmDelete() {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      const res = await fetch(`/api/materials/${deleteTarget.id}`, {
+        method: "DELETE",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setDeleteError(data.error ?? "删除失败，请稍后再试");
+        return;
+      }
+
+      const deletedIds = new Set<string>(
+        Array.isArray(data.deletedIds) && data.deletedIds.length > 0
+          ? data.deletedIds
+          : [deleteTarget.id],
+      );
+      const wasOriginal = deleteTarget.is_original;
+      const targetId = deleteTarget.id;
+      setMaterials((prev) =>
+        prev.filter(
+          (material) =>
+            !deletedIds.has(material.id) &&
+            !(wasOriginal && material.parent_id === targetId),
+        ),
+      );
+      setNotice(
+        wasOriginal
+          ? `已删除原文件${
+              deletedIds.size > 1 ? `及 ${deletedIds.size - 1} 个拆分件` : ""
+            }。`
+          : "已删除该拆分件。",
+      );
+      setDeleteTarget(null);
+    } catch {
+      setDeleteError("网络异常，请检查网络后重试");
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       <section className="bg-white rounded-lg shadow p-5 space-y-4">
         <div>
           <h2 className="text-lg font-semibold">上传材料</h2>
           <p className="text-sm text-slate-500">
-            支持一次选择或拖入多个文件（{accept}，单个不超过 20MB）。每个文件需单独填写标题、题型和内容标签；原文件会永久保留。
+            支持一次选择或拖入多个文件（{accept}，单个不超过 20MB）。每个文件需单独填写标题、题型、内容来源和内容标签；上传者自动记录为当前老师姓名。
           </p>
         </div>
 
@@ -547,7 +653,15 @@ export default function MaterialsManager({
                           </div>
                         </div>
 
-                        <div className="grid gap-3 sm:grid-cols-3">
+                        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                          <OriginChoice
+                            name={`origin-${item.id}`}
+                            value={item.origin}
+                            onChange={(value) =>
+                              updateItem(item.id, { origin: value })
+                            }
+                            disabled={fieldsDisabled}
+                          />
                           <BooleanChoice
                             label="是否包含题目"
                             name={`questions-${item.id}`}
@@ -691,15 +805,15 @@ export default function MaterialsManager({
               <option value="handout">含讲义材料</option>
             </select>
             <select
-              aria-label="按来源筛选"
-              value={sourceFilter}
-              onChange={(e) => setSourceFilter(e.target.value)}
+              aria-label="按内容来源筛选"
+              value={originFilter}
+              onChange={(e) => setOriginFilter(e.target.value)}
               className="border rounded px-2 py-1.5 bg-white"
             >
               <option value="all">全部来源</option>
-              {MATERIAL_SOURCES.map((sourceOption) => (
-                <option key={sourceOption.value} value={sourceOption.value}>
-                  {sourceOption.label}
+              {MATERIAL_ORIGINS.map((originOption) => (
+                <option key={originOption.value} value={originOption.value}>
+                  {originOption.label}
                 </option>
               ))}
             </select>
@@ -710,15 +824,15 @@ export default function MaterialsManager({
           <table className="w-full text-sm text-left">
             <thead className="text-slate-500 border-b">
               <tr>
-                <th className="py-2 pr-3 font-medium">标题 / 原文件名</th>
+                <th className="py-2 pr-3 font-medium">标题 / 文件</th>
                 <th className="py-2 pr-3 font-medium">题型</th>
                 <th className="py-2 pr-3 font-medium">内容标签</th>
-                <th className="py-2 pr-3 font-medium">来源</th>
+                <th className="py-2 pr-3 font-medium">上传者 · 来源</th>
                 <th className="py-2 pr-3 font-medium">大小</th>
                 <th className="py-2 pr-3 font-medium">解析状态</th>
-                <th className="py-2 pr-3 font-medium">上传者</th>
                 <th className="py-2 pr-3 font-medium">上传日期</th>
-                <th className="py-2 font-medium">原文件</th>
+                <th className="py-2 pr-3 font-medium">文件</th>
+                <th className="py-2 font-medium">操作</th>
               </tr>
             </thead>
             <tbody>
@@ -729,7 +843,14 @@ export default function MaterialsManager({
                 return (
                   <tr key={material.id} className="border-b last:border-b-0">
                     <td className="py-2 pr-3">
-                      <div className="font-medium">{material.title}</div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-medium">{material.title}</span>
+                        {!material.is_original && (
+                          <span className="inline-block rounded bg-purple-100 px-1.5 py-0.5 text-[11px] text-purple-700">
+                            拆分件
+                          </span>
+                        )}
+                      </div>
                       <div className="text-xs text-slate-400">
                         {material.original_filename}
                       </div>
@@ -741,38 +862,56 @@ export default function MaterialsManager({
                     </td>
                     <td className="py-2 pr-3">
                       <div className="flex flex-wrap gap-1">
-                        {material.has_questions && (
-                          <span className="inline-block rounded bg-blue-100 px-2 py-0.5 text-xs text-blue-700">
-                            题目
-                          </span>
-                        )}
-                        {material.has_corpus && (
+                        {material.is_original ? (
+                          <>
+                            {material.has_questions && (
+                              <span className="inline-block rounded bg-blue-100 px-2 py-0.5 text-xs text-blue-700">
+                                题目
+                              </span>
+                            )}
+                            {material.has_corpus && (
+                              <span className="inline-block rounded bg-purple-100 px-2 py-0.5 text-xs text-purple-700">
+                                语料
+                              </span>
+                            )}
+                            {material.has_handout && (
+                              <span className="inline-block rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-700">
+                                讲义
+                              </span>
+                            )}
+                            {!material.has_questions &&
+                              !material.has_corpus &&
+                              !material.has_handout && (
+                                <span className="text-xs text-slate-400">—</span>
+                              )}
+                          </>
+                        ) : (
                           <span className="inline-block rounded bg-purple-100 px-2 py-0.5 text-xs text-purple-700">
-                            语料
+                            {material.content_type
+                              ? getMaterialContentTypeLabel(
+                                  material.content_type,
+                                )
+                              : "拆分件"}
                           </span>
                         )}
-                        {material.has_handout && (
-                          <span className="inline-block rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-700">
-                            讲义
-                          </span>
-                        )}
-                        {!material.has_questions &&
-                          !material.has_corpus &&
-                          !material.has_handout && (
-                            <span className="text-xs text-slate-400">—</span>
-                          )}
                       </div>
                     </td>
                     <td className="py-2 pr-3">
-                      <span
-                        className={`inline-block rounded px-2 py-0.5 text-xs ${
-                          material.source === "ai_generated"
-                            ? "bg-purple-100 text-purple-700"
-                            : "bg-green-100 text-green-700"
-                        }`}
-                      >
-                        {getMaterialSourceLabel(material.source)}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-slate-700">
+                          {material.uploader || "—"}
+                        </span>
+                        <span className="text-slate-400">·</span>
+                        <span
+                          className={`inline-block rounded px-2 py-0.5 text-xs ${
+                            material.origin === "ai"
+                              ? "bg-purple-100 text-purple-700"
+                              : "bg-green-100 text-green-700"
+                          }`}
+                        >
+                          {getMaterialOriginLabel(material.origin)}
+                        </span>
+                      </div>
                     </td>
                     <td className="py-2 pr-3 text-slate-500">
                       {formatFileSize(material.file_size)}
@@ -786,20 +925,26 @@ export default function MaterialsManager({
                       </span>
                     </td>
                     <td className="py-2 pr-3 text-slate-500">
-                      {material.uploader_name ?? "—"}
-                    </td>
-                    <td className="py-2 pr-3 text-slate-500">
                       {material.created_at.slice(0, 10)}
                     </td>
-                    <td className="py-2">
+                    <td className="py-2 pr-3">
                       <a
                         href={`/api/materials/${material.id}/file`}
                         target="_blank"
                         rel="noreferrer"
                         className="text-blue-600 hover:underline"
                       >
-                        查看原文件
+                        {material.is_original ? "查看原文件" : "查看文件"}
                       </a>
+                    </td>
+                    <td className="py-2">
+                      <button
+                        type="button"
+                        onClick={() => openDeleteConfirm(material)}
+                        className="text-red-600 hover:underline"
+                      >
+                        删除
+                      </button>
                     </td>
                   </tr>
                 );
@@ -820,6 +965,52 @@ export default function MaterialsManager({
           </table>
         </div>
       </section>
+
+      {deleteTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md rounded-lg bg-white p-5 shadow-lg space-y-4">
+            <h3 className="text-lg font-semibold">
+              {deleteTarget.is_original ? "删除原文件" : "删除拆分件"}
+            </h3>
+            <p className="text-sm text-slate-600">
+              {deleteTarget.is_original
+                ? `将同时删除原文件「${deleteTarget.title}」、其下 ${
+                    materials.filter(
+                      (material) => material.parent_id === deleteTarget.id,
+                    ).length
+                  } 个拆分件，以及 Supabase Storage 中对应的原文件和子文件。删除后不可恢复。`
+                : `将只删除拆分件「${deleteTarget.title}」及其对应的 Storage 文件，不影响原文件。删除后不可恢复。`}
+            </p>
+            {deleteError && (
+              <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded px-3 py-2">
+                {deleteError}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={closeDeleteConfirm}
+                disabled={deleting}
+                className="rounded border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-100 disabled:opacity-60"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDelete}
+                disabled={deleting}
+                className="rounded bg-red-600 px-3 py-1.5 text-sm text-white hover:bg-red-700 disabled:opacity-60"
+              >
+                {deleting ? "删除中…" : "确认删除"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

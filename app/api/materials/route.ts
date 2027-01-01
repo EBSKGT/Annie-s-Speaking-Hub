@@ -6,6 +6,7 @@ import {
   getMaterialMimeType,
   validateMaterialFile,
   validateMaterialMetadata,
+  type MaterialOrigin,
   type MaterialPart,
 } from "@/lib/material-rules";
 import { createMaterialRecord, listMaterials } from "@/lib/materials";
@@ -68,6 +69,7 @@ export async function POST(request: Request) {
   const metadataError = validateMaterialMetadata({
     title: body.title,
     part: body.part,
+    origin: body.origin,
     has_questions: body.has_questions,
     has_corpus: body.has_corpus,
     has_handout: body.has_handout,
@@ -78,6 +80,7 @@ export async function POST(request: Request) {
 
   const title = (body.title as string).trim();
   const part = body.part as MaterialPart;
+  const origin = body.origin as MaterialOrigin;
   const hasQuestions = body.has_questions as boolean;
   const hasCorpus = body.has_corpus as boolean;
   const hasHandout = body.has_handout as boolean;
@@ -109,14 +112,14 @@ export async function POST(request: Request) {
         hasQuestions,
         hasCorpus,
         hasHandout,
-        source: "teacher_upload",
+        uploader: guard.user.display_name,
+        origin,
         originalFilename,
         storageBucket: MATERIALS_BUCKET,
         storagePath,
         mimeType: getMaterialMimeType(originalFilename),
         fileSize: size,
         uploadedBy: guard.user.id,
-        uploaderName: guard.user.display_name,
       });
     } catch (err) {
       await removeMaterialObject(storagePath).catch(() => {});

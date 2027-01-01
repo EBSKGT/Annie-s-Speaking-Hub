@@ -1,4 +1,8 @@
-import type { MaterialPart, MaterialSource } from "./material-rules";
+import type {
+  MaterialContentType,
+  MaterialOrigin,
+  MaterialPart,
+} from "./material-rules";
 
 export type MaterialParseStatus =
   | "pending"
@@ -21,7 +25,11 @@ export type MaterialRow = {
   has_questions: boolean;
   has_corpus: boolean;
   has_handout: boolean;
-  source: MaterialSource;
+  uploader: string;
+  origin: MaterialOrigin;
+  is_original: boolean;
+  parent_id: string | null;
+  content_type: MaterialContentType | null;
   original_filename: string;
   mime_type: string | null;
   file_size: number | null;
@@ -29,6 +37,5 @@ export type MaterialRow = {
   parse_error: string | null;
   split_status: MaterialSplitStatus;
   uploaded_by: number | null;
-  uploader_name: string | null;
   created_at: string;
 };
