@@ -4,6 +4,7 @@ import LogoutButton from "@/components/logout-button";
 import MaterialsManager from "@/components/teacher/materials-manager";
 import { requireRole } from "@/lib/auth";
 import { listMaterials } from "@/lib/materials";
+import { getCurrentSeason } from "@/lib/practice/data";
 
 export default function TeacherMaterialsPage() {
   return (
@@ -17,7 +18,10 @@ export default function TeacherMaterialsPage() {
 
 async function MaterialsHome() {
   await requireRole(["teacher", "admin"]);
-  const materials = await listMaterials();
+  const [materials, currentSeason] = await Promise.all([
+    listMaterials(),
+    getCurrentSeason(),
+  ]);
 
   return (
     <div className="max-w-5xl mx-auto space-y-6">
@@ -38,7 +42,10 @@ async function MaterialsHome() {
         <LogoutButton />
       </div>
 
-      <MaterialsManager initialMaterials={materials} />
+      <MaterialsManager
+        initialMaterials={materials}
+        currentSeason={currentSeason}
+      />
     </div>
   );
 }

@@ -69,6 +69,8 @@ export async function POST(request: Request) {
   const metadataError = validateMaterialMetadata({
     title: body.title,
     part: body.part,
+    year: body.year,
+    quarter: body.quarter,
     origin: body.origin,
     has_questions: body.has_questions,
     has_corpus: body.has_corpus,
@@ -80,6 +82,8 @@ export async function POST(request: Request) {
 
   const title = (body.title as string).trim();
   const part = body.part as MaterialPart;
+  const year = Number(body.year);
+  const quarter = Number(body.quarter);
   const origin = body.origin as MaterialOrigin;
   const hasQuestions = body.has_questions as boolean;
   const hasCorpus = body.has_corpus as boolean;
@@ -109,6 +113,8 @@ export async function POST(request: Request) {
         title,
         category: `p${part}_bank`,
         part,
+        year,
+        quarter,
         hasQuestions,
         hasCorpus,
         hasHandout,

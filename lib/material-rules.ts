@@ -35,6 +35,14 @@ export const MATERIAL_CONTENT_TYPES = [
 export type MaterialContentType =
   (typeof MATERIAL_CONTENT_TYPES)[number]["value"];
 
+export const MATERIAL_QUARTERS = [
+  { value: 1, label: "Q1（1–4 月）" },
+  { value: 2, label: "Q2（5–8 月）" },
+  { value: 3, label: "Q3（9–12 月）" },
+] as const;
+
+export type MaterialQuarter = (typeof MATERIAL_QUARTERS)[number]["value"];
+
 export const ALLOWED_MATERIAL_EXTENSIONS = ["docx", "pdf", "txt", "md"] as const;
 
 export const MAX_MATERIAL_FILE_SIZE = 20 * 1024 * 1024; // 20MB
@@ -91,6 +99,33 @@ export function getMaterialContentTypeLabel(contentType: string): string {
   );
 }
 
+export function isMaterialQuarter(value: unknown): value is MaterialQuarter {
+  return value === 1 || value === 2 || value === 3;
+}
+
+export function getQuarterShortLabel(quarter: number): string {
+  return `Q${quarter}`;
+}
+
+export function formatMaterialSeason(year: number, quarter: number): string {
+  return `${year} ${getQuarterShortLabel(quarter)}`;
+}
+
+export function validateMaterialSeason(input: {
+  year: unknown;
+  quarter: unknown;
+}): string | null {
+  const year =
+    typeof input.year === "number" ? input.year : Number(input.year);
+  if (!Number.isInteger(year) || year < 2000 || year > 2100) {
+    return "请填写正确的年份（2000–2100）";
+  }
+  if (!isMaterialQuarter(input.quarter)) {
+    return "请选择季度（Q1 / Q2 / Q3）";
+  }
+  return null;
+}
+
 export function getFileExtension(filename: string): string {
   const index = filename.lastIndexOf(".");
   if (index < 0) return "";
@@ -129,6 +164,8 @@ export function validateMaterialFile(input: {
 export function validateMaterialMetadata(input: {
   title: unknown;
   part: unknown;
+  year: unknown;
+  quarter: unknown;
   has_questions: unknown;
   has_corpus: unknown;
   has_handout: unknown;
@@ -138,6 +175,11 @@ export function validateMaterialMetadata(input: {
   if (!title) return "请填写标题";
   if (title.length > 200) return "标题不能超过 200 个字";
   if (!isMaterialPart(input.part)) return "请选择题型（P1/P2/P3）";
+  const seasonError = validateMaterialSeason({
+    year: input.year,
+    quarter: input.quarter,
+  });
+  if (seasonError) return seasonError;
   if (!isMaterialOrigin(input.origin)) {
     return "请选择内容来源（人工原创 / AI 生成）";
   }

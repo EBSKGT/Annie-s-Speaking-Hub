@@ -22,6 +22,8 @@ export type MaterialRow = {
   title: string;
   category: string;
   part: MaterialPart;
+  year: number;
+  quarter: number;
   has_questions: boolean;
   has_corpus: boolean;
   has_handout: boolean;
@@ -38,4 +40,14 @@ export type MaterialRow = {
   split_status: MaterialSplitStatus;
   uploaded_by: number | null;
   created_at: string;
+};
+
+export type MaterialDetail = MaterialRow & {
+  storage_bucket: string;
+  storage_path: string;
+  parsed_data: unknown;
+  parsed_at: string | null;
+  parsed_by: number | null;
+  confirmed_at: string | null;
+  confirmed_by: number | null;
 };

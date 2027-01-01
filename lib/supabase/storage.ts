@@ -89,6 +89,35 @@ export async function removeMaterialObject(path: string): Promise<void> {
   await removeStorageObjects([{ bucket: MATERIALS_BUCKET, path }]);
 }
 
+/** 服务端读取原文件内容（用于 AI 解析文本提取） */
+export async function downloadMaterialObject(
+  path: string,
+): Promise<ArrayBuffer> {
+  const { data, error } = await getSupabase()
+    .storage.from(MATERIALS_BUCKET)
+    .download(path);
+  if (error || !data) {
+    throw error ?? new Error("下载原文件失败");
+  }
+  return data.arrayBuffer();
+}
+
+/** 上传/覆盖拆分件 JSON 文件，返回 UTF-8 字节数 */
+export async function uploadMaterialJsonObject(
+  path: string,
+  content: string,
+): Promise<{ size: number }> {
+  const bytes = new TextEncoder().encode(content);
+  const { error } = await getSupabase()
+    .storage.from(MATERIALS_BUCKET)
+    .upload(path, content, {
+      upsert: true,
+      contentType: "application/json; charset=utf-8",
+    });
+  if (error) throw error;
+  return { size: bytes.byteLength };
+}
+
 /** 批量清理 Storage 对象（按 bucket 分组），自动跳过空路径并去重 */
 export async function removeStorageObjects(
   objects: { bucket: string; path: string | null }[],

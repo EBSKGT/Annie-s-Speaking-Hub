@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import {
   useMemo,
   useRef,
@@ -12,7 +13,9 @@ import {
   ALLOWED_MATERIAL_EXTENSIONS,
   MATERIAL_ORIGINS,
   MATERIAL_PARTS,
+  MATERIAL_QUARTERS,
   formatFileSize,
+  formatMaterialSeason,
   getFileExtension,
   getMaterialContentTypeLabel,
   getMaterialMimeType,
@@ -20,6 +23,7 @@ import {
   getMaterialPartLabel,
   validateMaterialFile,
   validateMaterialMetadata,
+  validateMaterialSeason,
   type MaterialOrigin,
   type MaterialPart,
 } from "@/lib/material-rules";
@@ -35,8 +39,10 @@ const PARSE_STATUS_STYLES: Record<
   parsing: { label: "解析中", className: "bg-blue-100 text-blue-700" },
   parsed: { label: "待确认", className: "bg-yellow-100 text-yellow-700" },
   failed: { label: "解析失败", className: "bg-red-100 text-red-700" },
-  confirmed: { label: "已确认", className: "bg-green-100 text-green-700" },
+  confirmed: { label: "已发布", className: "bg-green-100 text-green-700" },
 };
+
+export type SeasonValue = { year: number; quarter: number };
 
 type UploadItemStatus =
   | "invalid"
@@ -51,6 +57,8 @@ type UploadItem = {
   file: File;
   title: string;
   part: MaterialPart | null;
+  year: number;
+  quarter: number;
   origin: MaterialOrigin | null;
   hasQuestions: boolean | null;
   hasCorpus: boolean | null;
@@ -67,7 +75,7 @@ function makeItemId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-function createUploadItem(file: File): UploadItem {
+function createUploadItem(file: File, currentSeason: SeasonValue): UploadItem {
   const validationError = validateMaterialFile({
     filename: file.name,
     size: file.size,
@@ -77,6 +85,8 @@ function createUploadItem(file: File): UploadItem {
     file,
     title: file.name.replace(/\.[^.]+$/, "") || file.name,
     part: null,
+    year: currentSeason.year,
+    quarter: currentSeason.quarter,
     origin: null,
     hasQuestions: null,
     hasCorpus: null,
@@ -91,6 +101,8 @@ function metadataErrorFor(item: UploadItem): string | null {
   return validateMaterialMetadata({
     title: item.title,
     part: item.part,
+    year: item.year,
+    quarter: item.quarter,
     origin: item.origin,
     has_questions: item.hasQuestions,
     has_corpus: item.hasCorpus,
@@ -261,8 +273,10 @@ function StatusBadge({ item }: { item: UploadItem }) {
 
 export default function MaterialsManager({
   initialMaterials,
+  currentSeason,
 }: {
   initialMaterials: MaterialRow[];
+  currentSeason: SeasonValue;
 }) {
   const [materials, setMaterials] = useState(initialMaterials);
   const [items, setItems] = useState<UploadItem[]>([]);
@@ -276,6 +290,13 @@ export default function MaterialsManager({
   const [deleteTarget, setDeleteTarget] = useState<MaterialRow | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const [seasonEdit, setSeasonEdit] = useState<{
+    id: string;
+    year: number;
+    quarter: number;
+  } | null>(null);
+  const [savingSeasonId, setSavingSeasonId] = useState<string | null>(null);
+  const [seasonError, setSeasonError] = useState("");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const accept = ALLOWED_MATERIAL_EXTENSIONS.map((ext) => `.${ext}`).join(",");
@@ -317,7 +338,10 @@ export default function MaterialsManager({
     if (files.length === 0) return;
     setError("");
     setNotice("");
-    setItems((prev) => [...prev, ...files.map(createUploadItem)]);
+    setItems((prev) => [
+      ...prev,
+      ...files.map((file) => createUploadItem(file, currentSeason)),
+    ]);
   }
 
   function handleInputChange(e: ChangeEvent<HTMLInputElement>) {
@@ -363,6 +387,8 @@ export default function MaterialsManager({
           size: item.file.size,
           storagePath: signData.storagePath,
           part: item.part,
+          year: item.year,
+          quarter: item.quarter,
           origin: item.origin,
           has_questions: item.hasQuestions,
           has_corpus: item.hasCorpus,
@@ -432,6 +458,69 @@ export default function MaterialsManager({
     }
   }
 
+  function startSeasonEdit(material: MaterialRow) {
+    setSeasonError("");
+    setSeasonEdit({
+      id: material.id,
+      year: material.year,
+      quarter: material.quarter,
+    });
+  }
+
+  async function saveSeasonEdit() {
+    if (!seasonEdit) return;
+    const validation = validateMaterialSeason({
+      year: seasonEdit.year,
+      quarter: seasonEdit.quarter,
+    });
+    if (validation) {
+      setSeasonError(validation);
+      return;
+    }
+    setSavingSeasonId(seasonEdit.id);
+    setSeasonError("");
+    try {
+      const res = await fetch(`/api/materials/${seasonEdit.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          year: seasonEdit.year,
+          quarter: seasonEdit.quarter,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setSeasonError(data.error ?? "修改季度失败，请稍后再试");
+        return;
+      }
+      const updated: MaterialRow = data.material;
+      setMaterials((prev) =>
+        prev.map((material) => {
+          if (material.id === updated.id) return updated;
+          if (material.parent_id === updated.id) {
+            return {
+              ...material,
+              year: updated.year,
+              quarter: updated.quarter,
+            };
+          }
+          return material;
+        }),
+      );
+      setNotice(
+        `已将「${updated.title}」的季度修改为 ${formatMaterialSeason(
+          updated.year,
+          updated.quarter,
+        )}。`,
+      );
+      setSeasonEdit(null);
+    } catch {
+      setSeasonError("网络异常，请检查网络后重试");
+    } finally {
+      setSavingSeasonId(null);
+    }
+  }
+
   function openDeleteConfirm(material: MaterialRow) {
     setDeleteError("");
     setDeleteTarget(material);
@@ -492,7 +581,7 @@ export default function MaterialsManager({
         <div>
           <h2 className="text-lg font-semibold">上传材料</h2>
           <p className="text-sm text-slate-500">
-            支持一次选择或拖入多个文件（{accept}，单个不超过 20MB）。每个文件需单独填写标题、题型、内容来源和内容标签；上传者自动记录为当前老师姓名。
+            支持一次选择或拖入多个文件（{accept}，单个不超过 20MB）。每个文件需单独填写标题、题型、季度、内容来源和内容标签；上传者自动记录为当前老师姓名，季度后续可在列表修改。
           </p>
         </div>
 
@@ -654,6 +743,56 @@ export default function MaterialsManager({
                         </div>
 
                         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                          <div>
+                            <label
+                              htmlFor={`year-${item.id}`}
+                              className="block text-xs text-slate-500 mb-1"
+                            >
+                              年份（必填）
+                            </label>
+                            <input
+                              id={`year-${item.id}`}
+                              type="number"
+                              min={2000}
+                              max={2100}
+                              value={item.year}
+                              onChange={(e) =>
+                                updateItem(item.id, {
+                                  year: Number(e.target.value),
+                                })
+                              }
+                              disabled={fieldsDisabled}
+                              className="w-full border rounded px-3 py-1.5 text-sm bg-white disabled:bg-slate-100"
+                            />
+                          </div>
+                          <div>
+                            <label
+                              htmlFor={`quarter-${item.id}`}
+                              className="block text-xs text-slate-500 mb-1"
+                            >
+                              季度（必选）
+                            </label>
+                            <select
+                              id={`quarter-${item.id}`}
+                              value={item.quarter}
+                              onChange={(e) =>
+                                updateItem(item.id, {
+                                  quarter: Number(e.target.value),
+                                })
+                              }
+                              disabled={fieldsDisabled}
+                              className="w-full border rounded px-3 py-1.5 text-sm bg-white disabled:bg-slate-100"
+                            >
+                              {MATERIAL_QUARTERS.map((quarterOption) => (
+                                <option
+                                  key={quarterOption.value}
+                                  value={quarterOption.value}
+                                >
+                                  {quarterOption.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
                           <OriginChoice
                             name={`origin-${item.id}`}
                             value={item.origin}
@@ -820,12 +959,19 @@ export default function MaterialsManager({
           </div>
         </div>
 
+        {seasonError && (
+          <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded px-3 py-2">
+            {seasonError}
+          </p>
+        )}
+
         <div className="overflow-x-auto">
           <table className="w-full text-sm text-left">
             <thead className="text-slate-500 border-b">
               <tr>
                 <th className="py-2 pr-3 font-medium">标题 / 文件</th>
                 <th className="py-2 pr-3 font-medium">题型</th>
+                <th className="py-2 pr-3 font-medium">季度</th>
                 <th className="py-2 pr-3 font-medium">内容标签</th>
                 <th className="py-2 pr-3 font-medium">上传者 · 来源</th>
                 <th className="py-2 pr-3 font-medium">大小</th>
@@ -859,6 +1005,100 @@ export default function MaterialsManager({
                       <span className="inline-block rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-700">
                         {getMaterialPartLabel(material.part)}
                       </span>
+                    </td>
+                    <td className="py-2 pr-3">
+                      {material.is_original ? (
+                        seasonEdit?.id === material.id ? (
+                          <div className="flex flex-col gap-1">
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="number"
+                                min={2000}
+                                max={2100}
+                                aria-label="年份"
+                                value={seasonEdit.year}
+                                onChange={(e) =>
+                                  setSeasonEdit((prev) =>
+                                    prev
+                                      ? { ...prev, year: Number(e.target.value) }
+                                      : prev,
+                                  )
+                                }
+                                disabled={savingSeasonId === material.id}
+                                className="w-20 border rounded px-1.5 py-0.5 text-xs bg-white disabled:bg-slate-100"
+                              />
+                              <select
+                                aria-label="季度"
+                                value={seasonEdit.quarter}
+                                onChange={(e) =>
+                                  setSeasonEdit((prev) =>
+                                    prev
+                                      ? {
+                                          ...prev,
+                                          quarter: Number(e.target.value),
+                                        }
+                                      : prev,
+                                  )
+                                }
+                                disabled={savingSeasonId === material.id}
+                                className="border rounded px-1 py-0.5 text-xs bg-white disabled:bg-slate-100"
+                              >
+                                {MATERIAL_QUARTERS.map((quarterOption) => (
+                                  <option
+                                    key={quarterOption.value}
+                                    value={quarterOption.value}
+                                  >
+                                    Q{quarterOption.value}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <div className="flex items-center gap-2 text-xs">
+                              <button
+                                type="button"
+                                onClick={saveSeasonEdit}
+                                disabled={savingSeasonId === material.id}
+                                className="text-blue-600 hover:underline disabled:opacity-50"
+                              >
+                                {savingSeasonId === material.id
+                                  ? "保存中…"
+                                  : "保存"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSeasonEdit(null);
+                                  setSeasonError("");
+                                }}
+                                disabled={savingSeasonId === material.id}
+                                className="text-slate-500 hover:underline disabled:opacity-50"
+                              >
+                                取消
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-slate-700">
+                              {formatMaterialSeason(
+                                material.year,
+                                material.quarter,
+                              )}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => startSeasonEdit(material)}
+                              className="text-xs text-blue-600 hover:underline"
+                            >
+                              修改
+                            </button>
+                          </div>
+                        )
+                      ) : (
+                        <span className="text-xs text-slate-500">
+                          {formatMaterialSeason(material.year, material.quarter)}
+                        </span>
+                      )}
                     </td>
                     <td className="py-2 pr-3">
                       <div className="flex flex-wrap gap-1">
@@ -917,12 +1157,16 @@ export default function MaterialsManager({
                       {formatFileSize(material.file_size)}
                     </td>
                     <td className="py-2 pr-3">
-                      <span
-                        className={`inline-block rounded px-2 py-0.5 text-xs ${status.className}`}
-                        title={material.parse_error ?? undefined}
-                      >
-                        {status.label}
-                      </span>
+                      {material.is_original ? (
+                        <span
+                          className={`inline-block rounded px-2 py-0.5 text-xs ${status.className}`}
+                          title={material.parse_error ?? undefined}
+                        >
+                          {status.label}
+                        </span>
+                      ) : (
+                        <span className="text-xs text-slate-400">拆分件</span>
+                      )}
                     </td>
                     <td className="py-2 pr-3 text-slate-500">
                       {material.created_at.slice(0, 10)}
@@ -938,13 +1182,27 @@ export default function MaterialsManager({
                       </a>
                     </td>
                     <td className="py-2">
-                      <button
-                        type="button"
-                        onClick={() => openDeleteConfirm(material)}
-                        className="text-red-600 hover:underline"
-                      >
-                        删除
-                      </button>
+                      <div className="flex items-center gap-2">
+                        {material.is_original && (
+                          <Link
+                            href={`/teacher/materials/${material.id}`}
+                            className="text-blue-600 hover:underline whitespace-nowrap"
+                          >
+                            {material.parse_status === "confirmed"
+                              ? "查看/重新发布"
+                              : material.parse_status === "parsed"
+                                ? "预览与发布"
+                                : "解析与发布"}
+                          </Link>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => openDeleteConfirm(material)}
+                          className="text-red-600 hover:underline"
+                        >
+                          删除
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );
@@ -952,7 +1210,7 @@ export default function MaterialsManager({
               {filteredMaterials.length === 0 && (
                 <tr>
                   <td
-                    colSpan={9}
+                    colSpan={10}
                     className="py-8 text-center text-slate-400"
                   >
                     {materials.length === 0
