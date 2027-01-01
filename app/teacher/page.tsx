@@ -22,7 +22,15 @@ async function TeacherHome() {
     <div className="max-w-2xl mx-auto space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold">老师端 · {user.display_name}</h1>
-        <LogoutButton />
+        <div className="flex items-center gap-2">
+          <Link
+            href="/settings"
+            className="rounded border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
+          >
+            个人设置
+          </Link>
+          <LogoutButton />
+        </div>
       </div>
       <p className="text-slate-600">
         这里以后显示布置作业和查看提交。

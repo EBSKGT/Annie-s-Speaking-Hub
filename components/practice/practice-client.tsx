@@ -9,7 +9,9 @@ import {
   clampTotalQuestions,
 } from "@/lib/practice/selection";
 import {
+  DEFAULT_TARGET_SCORE,
   TARGET_SCORES,
+  isValidTargetScore,
   type PracticeAnswerDraft,
   type PracticeDraft,
   type PracticeQueueItem,
@@ -69,7 +71,16 @@ function formatSavedAt(value: string): string {
   return date.toLocaleString();
 }
 
-export default function PracticeClient({ userName }: { userName: string }) {
+export default function PracticeClient({
+  userName,
+  defaultTargetScore,
+}: {
+  userName: string;
+  defaultTargetScore?: number;
+}) {
+  const accountTargetScore: TargetScore = isValidTargetScore(defaultTargetScore)
+    ? defaultTargetScore
+    : DEFAULT_TARGET_SCORE;
   const [topicsData, setTopicsData] = useState<PracticeTopicsResponse | null>(
     null,
   );
@@ -79,7 +90,11 @@ export default function PracticeClient({ userName }: { userName: string }) {
 
   const [selectedTopicIds, setSelectedTopicIds] = useState<string[]>([]);
   const [totalQuestions, setTotalQuestions] = useState(0);
-  const [targetScore, setTargetScore] = useState<TargetScore>(6.5);
+  const [useDefaultScore, setUseDefaultScore] = useState(true);
+  const [tempTargetScore, setTempTargetScore] =
+    useState<TargetScore>(accountTargetScore);
+  const [targetScore, setTargetScore] =
+    useState<TargetScore>(accountTargetScore);
   const [setupError, setSetupError] = useState("");
   const [draftPrompt, setDraftPrompt] = useState<PracticeDraft | null>(null);
 
@@ -304,8 +319,12 @@ export default function PracticeClient({ userName }: { userName: string }) {
       setSetupError("没有抽到可用题目，请调整主题或题数");
       return;
     }
+    const effectiveScore = useDefaultScore
+      ? accountTargetScore
+      : tempTargetScore;
     stopSpeech();
     setSetupError("");
+    setTargetScore(effectiveScore);
     setQueue(nextQueue);
     setAnswers(
       nextQueue.map(() => ({ status: "pending", elapsedMs: 0 })),
@@ -449,6 +468,9 @@ export default function PracticeClient({ userName }: { userName: string }) {
     setQueue([]);
     setAnswers([]);
     setCurrentIndex(0);
+    setUseDefaultScore(true);
+    setTempTargetScore(accountTargetScore);
+    setTargetScore(accountTargetScore);
     setSaveError("");
     setSavedSessionId(null);
     setDraftPrompt(null);
@@ -637,96 +659,150 @@ export default function PracticeClient({ userName }: { userName: string }) {
                 ))}
               </section>
 
-              <section className="rounded-lg border border-slate-200 bg-white p-4 space-y-4">
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-medium text-slate-700">
-                      总回答题数
-                    </span>
-                    <span className="text-xs text-slate-400">
-                      {selectedAvailable > 0
-                        ? `可选范围：1 – ${selectedAvailable}`
-                        : "请先选择主题"}
-                    </span>
+              {selectedTopicIds.length === 0 ? (
+                <p className="rounded-lg border border-dashed border-slate-300 bg-white px-4 py-3 text-sm text-slate-500">
+                  请先在上方选择至少一个主题，然后在开始前确认本次题数与本次目标分数。
+                </p>
+              ) : selectedAvailable <= 0 ? (
+                <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                  所选主题暂时没有可用题目，请调整所选主题。
+                </p>
+              ) : (
+                <section className="space-y-5 rounded-lg border border-slate-200 bg-white p-4">
+                  <div>
+                    <h2 className="text-base font-semibold text-slate-800">
+                      开始前确认
+                    </h2>
+                    <p className="mt-1 text-xs text-slate-500">
+                      已选 {selectedTopicIds.length} 个主题，共有 {selectedAvailable}{" "}
+                      道可用题目
+                    </p>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => changeTotalQuestions(-1)}
-                      disabled={selectedAvailable <= 0 || totalQuestions <= 1}
-                      className="h-9 w-9 rounded border border-slate-300 text-slate-700 hover:bg-slate-100 disabled:opacity-40"
-                    >
-                      −
-                    </button>
-                    <input
-                      type="number"
-                      min={1}
-                      max={selectedAvailable > 0 ? selectedAvailable : 1}
-                      value={selectedAvailable > 0 ? totalQuestions : ""}
-                      disabled={selectedAvailable <= 0}
-                      onChange={(event) => {
-                        const raw = Number(event.target.value);
-                        if (selectedAvailable <= 0) return;
-                        setTotalQuestions(
-                          clampTotalQuestions(
-                            Number.isFinite(raw) ? raw : 1,
-                            selectedAvailable,
-                          ),
-                        );
-                      }}
-                      className="h-9 w-20 rounded border border-slate-300 px-2 text-center text-sm disabled:bg-slate-100"
-                      aria-label="总回答题数"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => changeTotalQuestions(1)}
-                      disabled={
-                        selectedAvailable <= 0 ||
-                        totalQuestions >= selectedAvailable
-                      }
-                      className="h-9 w-9 rounded border border-slate-300 text-slate-700 hover:bg-slate-100 disabled:opacity-40"
-                    >
-                      +
-                    </button>
-                    <span className="text-xs text-slate-500">
-                      {selectedTopicIds.length > 0
-                        ? `已选 ${selectedTopicIds.length} 个主题，共 ${selectedAvailable} 道题`
-                        : "未选择主题"}
-                    </span>
-                  </div>
-                </div>
 
-                <div className="space-y-2">
-                  <span className="text-sm font-medium text-slate-700">
-                    目标分数
-                  </span>
-                  <div className="flex flex-wrap gap-2">
-                    {TARGET_SCORES.map((score) => (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-medium text-slate-700">
+                        本次回答题数
+                      </span>
+                      <span className="text-xs text-slate-400">
+                        可选范围：1 – {selectedAvailable}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
                       <button
-                        key={score}
                         type="button"
-                        onClick={() => setTargetScore(score)}
+                        onClick={() => changeTotalQuestions(-1)}
+                        disabled={totalQuestions <= 1}
+                        className="h-9 w-9 rounded border border-slate-300 text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                      >
+                        −
+                      </button>
+                      <input
+                        type="number"
+                        min={1}
+                        max={selectedAvailable}
+                        value={totalQuestions}
+                        onChange={(event) => {
+                          const raw = Number(event.target.value);
+                          setTotalQuestions(
+                            clampTotalQuestions(
+                              Number.isFinite(raw) ? raw : 1,
+                              selectedAvailable,
+                            ),
+                          );
+                        }}
+                        className="h-9 w-20 rounded border border-slate-300 px-2 text-center text-sm"
+                        aria-label="本次回答题数"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => changeTotalQuestions(1)}
+                        disabled={totalQuestions >= selectedAvailable}
+                        className="h-9 w-9 rounded border border-slate-300 text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                      >
+                        +
+                      </button>
+                      <span className="text-xs text-slate-500">
+                        共 {totalQuestions} 题
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <span className="text-sm font-medium text-slate-700">
+                      本次目标分数
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setUseDefaultScore(true)}
                         className={`rounded border px-3 py-1.5 text-sm ${
-                          targetScore === score
+                          useDefaultScore
                             ? "border-blue-500 bg-blue-50 text-blue-700"
                             : "border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
                         }`}
                       >
-                        {score} 分
+                        使用账号默认（{accountTargetScore.toFixed(1)} 分）
                       </button>
-                    ))}
+                      <button
+                        type="button"
+                        onClick={() => setUseDefaultScore(false)}
+                        className={`rounded border px-3 py-1.5 text-sm ${
+                          !useDefaultScore
+                            ? "border-blue-500 bg-blue-50 text-blue-700"
+                            : "border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
+                        }`}
+                      >
+                        临时调整本次目标分数
+                      </button>
+                    </div>
+                    {!useDefaultScore && (
+                      <div className="space-y-2 rounded border border-slate-200 bg-slate-50 p-3">
+                        <div className="flex items-center gap-3">
+                          <input
+                            type="range"
+                            min={0}
+                            max={9}
+                            step={0.5}
+                            value={tempTargetScore}
+                            onChange={(e) =>
+                              setTempTargetScore(
+                                Number(e.target.value) as TargetScore,
+                              )
+                            }
+                            className="flex-1 accent-blue-600"
+                            aria-label="本次临时目标分数"
+                          />
+                          <span className="w-16 text-right text-base font-semibold text-blue-700">
+                            {tempTargetScore.toFixed(1)} 分
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-500">
+                          本次练习将按 {tempTargetScore.toFixed(1)}{" "}
+                          分保存，不会修改账号默认目标分数。
+                        </p>
+                      </div>
+                    )}
                   </div>
-                </div>
 
-                <button
-                  type="button"
-                  onClick={handleStart}
-                  disabled={selectedTopicIds.length === 0 || selectedAvailable <= 0}
-                  className="w-full rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
-                >
-                  开始练习
-                </button>
-              </section>
+                  <div className="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                    本次将练习 {totalQuestions} 题 · 目标分数{" "}
+                    {(useDefaultScore
+                      ? accountTargetScore
+                      : tempTargetScore
+                    ).toFixed(1)}{" "}
+                    分
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleStart}
+                    className="w-full rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-700 sm:w-auto"
+                  >
+                    开始本次练习
+                  </button>
+                </section>
+              )}
             </>
           )}
         </div>

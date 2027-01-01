@@ -34,7 +34,7 @@ export async function POST(request: Request) {
   }
   if (!isTargetScore(payload.target_score)) {
     return NextResponse.json(
-      { error: "目标分数只能是 6 / 6.5 / 7 / 8 / 9" },
+      { error: "目标分数需为 0–9 之间、步长 0.5 的数值" },
       { status: 400 },
     );
   }

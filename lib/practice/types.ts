@@ -6,9 +6,21 @@ export type Season = {
   quarter: 1 | 2 | 3;
 };
 
-export type TargetScore = 6 | 6.5 | 7 | 8 | 9;
+/** 目标分数：0–9，步长 0.5 */
+export const TARGET_SCORES = [
+  0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9,
+] as const;
 
-export const TARGET_SCORES: TargetScore[] = [6, 6.5, 7, 8, 9];
+export type TargetScore = (typeof TARGET_SCORES)[number];
+
+export const DEFAULT_TARGET_SCORE: TargetScore = 6.5;
+
+export function isValidTargetScore(value: unknown): value is TargetScore {
+  return (
+    typeof value === "number" &&
+    (TARGET_SCORES as readonly number[]).includes(value)
+  );
+}
 
 export type PracticeQuestion = {
   id: string;

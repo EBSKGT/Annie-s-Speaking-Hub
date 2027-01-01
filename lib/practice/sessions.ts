@@ -1,13 +1,10 @@
 import "server-only";
 import { getDb } from "../db";
 import { isUuid } from "../materials";
-import { TARGET_SCORES, type TargetScore } from "./types";
+import { isValidTargetScore, type TargetScore } from "./types";
 
 export function isTargetScore(value: unknown): value is TargetScore {
-  return (
-    typeof value === "number" &&
-    (TARGET_SCORES as number[]).includes(value)
-  );
+  return isValidTargetScore(value);
 }
 
 export class PracticeSessionInputError extends Error {}
@@ -67,11 +64,12 @@ export async function saveCompletedPracticeSession(input: {
       await tx`
         INSERT INTO practice_answers (
           session_id, question_id, position, prompt_snapshot, status,
-          scoring_status, extra
+          scoring_status, target_score, extra
         )
         VALUES (
           ${sessionId}, ${item.questionId}, ${position}, ${promptSnapshot},
-          ${item.status}, 'pending', ${tx.json({ ui_skeleton: true })}
+          ${item.status}, 'pending', ${targetScore},
+          ${tx.json({ ui_skeleton: true })}
         )
       `;
     }

@@ -118,6 +118,64 @@ export async function uploadMaterialJsonObject(
   return { size: bytes.byteLength };
 }
 
+export const AVATARS_BUCKET = "avatars";
+let avatarsBucketReady: Promise<void> | null = null;
+
+async function ensureAvatarsBucket(): Promise<void> {
+  if (!avatarsBucketReady) {
+    avatarsBucketReady = (async () => {
+      const storage = getSupabase().storage;
+      const { data: buckets, error } = await storage.listBuckets();
+      if (error) throw error;
+      if (buckets.some((bucket) => bucket.name === AVATARS_BUCKET)) return;
+      const { error: createError } = await storage.createBucket(
+        AVATARS_BUCKET,
+        {
+          public: true,
+          fileSizeLimit: 2 * 1024 * 1024,
+          allowedMimeTypes: ["image/jpeg", "image/png", "image/webp"],
+        },
+      );
+      if (createError && !/already exists/i.test(createError.message)) {
+        throw createError;
+      }
+    })().catch((err) => {
+      avatarsBucketReady = null;
+      throw err;
+    });
+  }
+  await avatarsBucketReady;
+}
+
+export async function uploadAvatarObject(input: {
+  path: string;
+  data: ArrayBuffer;
+  contentType: string;
+}): Promise<string> {
+  await ensureAvatarsBucket();
+  const { error } = await getSupabase()
+    .storage.from(AVATARS_BUCKET)
+    .upload(input.path, input.data, {
+      upsert: true,
+      contentType: input.contentType,
+    });
+  if (error) throw error;
+  const { data } = getSupabase()
+    .storage.from(AVATARS_BUCKET)
+    .getPublicUrl(input.path);
+  return data.publicUrl;
+}
+
+export async function removeAvatarObjectByUrl(
+  avatarUrl: string | null,
+): Promise<void> {
+  if (!avatarUrl) return;
+  const match = avatarUrl.match(/\/object\/public\/avatars\/(.+)$/);
+  if (!match) return;
+  const path = decodeURIComponent(match[1].split("?")[0]);
+  await removeStorageObjects([{ bucket: AVATARS_BUCKET, path }]);
+}
+
 /** 批量清理 Storage 对象（按 bucket 分组），自动跳过空路径并去重 */
 export async function removeStorageObjects(
   objects: { bucket: string; path: string | null }[],
