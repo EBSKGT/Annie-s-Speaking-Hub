@@ -19,12 +19,16 @@ const scrypt = promisify(scryptCallback) as (
 export const SESSION_COOKIE = "session";
 export const SESSION_MAX_AGE = 60 * 60 * 24 * 30; // 30 天（秒）
 
-export type Role = "student" | "teacher";
+export type Role = "student" | "teacher" | "admin";
 
 export type AuthUser = {
   id: number;
   username: string;
+  display_name: string;
   role: Role;
+  is_approved: boolean;
+  is_active: boolean;
+  class_id: string | null;
 };
 
 export const sessionCookieOptions = {
@@ -34,6 +38,12 @@ export const sessionCookieOptions = {
   path: "/",
   maxAge: SESSION_MAX_AGE,
 };
+
+export function homePathForRole(role: Role): string {
+  if (role === "admin") return "/admin";
+  if (role === "teacher") return "/teacher";
+  return "/student";
+}
 
 /** 把明文密码加随机盐后用 scrypt 哈希，存成 "salt:hash" */
 export async function hashPassword(password: string): Promise<string> {
@@ -79,10 +89,13 @@ export async function destroySession(token: string): Promise<void> {
 export async function getUserByToken(token: string): Promise<AuthUser | null> {
   const db = await getDb();
   const rows = await db<AuthUser[]>`
-    SELECT u.id, u.username, u.role
+    SELECT u.id, u.username, p.display_name, p.role, p.is_approved, p.is_active, p.class_id
     FROM sessions s
     JOIN users u ON u.id = s.user_id
-    WHERE s.token_hash = ${hashToken(token)} AND s.expires_at > now()
+    JOIN profiles p ON p.id = u.id
+    WHERE s.token_hash = ${hashToken(token)}
+      AND s.expires_at > now()
+      AND p.is_active = true
     LIMIT 1
   `;
   return rows[0] ?? null;
@@ -99,12 +112,16 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
   return getUserByToken(token);
 }
 
-/** 页面守卫：未登录跳回首页；身份不符跳到自己的首页 */
-export async function requireRole(role: Role): Promise<AuthUser> {
+/** 页面守卫：未登录跳回首页；账号异常/身份不符跳到自己的首页 */
+export async function requireRole(allowed: Role | Role[]): Promise<AuthUser> {
   const user = await getCurrentUser();
   if (!user) redirect("/");
-  if (user.role !== role) {
-    redirect(user.role === "teacher" ? "/teacher" : "/student");
+  if (!user.is_approved) redirect("/");
+
+  const roles = Array.isArray(allowed) ? allowed : [allowed];
+  if (!roles.includes(user.role)) {
+    redirect(homePathForRole(user.role));
   }
+
   return user;
 }

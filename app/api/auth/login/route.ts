@@ -8,6 +8,16 @@ import {
 } from "@/lib/auth";
 import { getDb, isDbNotConfiguredError } from "@/lib/db";
 
+type LoginRow = {
+  id: number;
+  username: string;
+  password_hash: string;
+  display_name: string;
+  role: Role;
+  is_approved: boolean;
+  is_active: boolean;
+};
+
 export async function POST(request: Request) {
   let body: Record<string, unknown>;
   try {
@@ -29,12 +39,12 @@ export async function POST(request: Request) {
 
   try {
     const db = await getDb();
-    const rows = await db<
-      { id: number; username: string; role: Role; password_hash: string }[]
-    >`
-      SELECT id, username, role, password_hash
-      FROM users
-      WHERE username = ${username.toLowerCase()}
+    const rows = await db<LoginRow[]>`
+      SELECT u.id, u.username, u.password_hash,
+             p.display_name, p.role, p.is_approved, p.is_active
+      FROM users u
+      JOIN profiles p ON p.id = u.id
+      WHERE u.username = ${username.toLowerCase()}
       LIMIT 1
     `;
     const found = rows[0];
@@ -45,10 +55,31 @@ export async function POST(request: Request) {
       );
     }
 
+    if (!found.is_active) {
+      return NextResponse.json(
+        { error: "账号已被停用，请联系管理员" },
+        { status: 403 },
+      );
+    }
+
+    if (!found.is_approved) {
+      return NextResponse.json(
+        {
+          error:
+            found.role === "teacher"
+              ? "教师账号待管理员审批，请等待管理员通过后再登录"
+              : "账号待管理员审批",
+        },
+        { status: 403 },
+      );
+    }
+
     const user = {
       id: found.id,
       username: found.username,
+      display_name: found.display_name,
       role: found.role,
+      is_approved: found.is_approved,
     };
     const { token } = await createSession(user.id);
     const res = NextResponse.json({ user });

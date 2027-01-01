@@ -1,10 +1,9 @@
 import "server-only";
 import postgres from "postgres";
 
-type Sql = ReturnType<typeof postgres>;
+export type Sql = ReturnType<typeof postgres>;
 
 let client: Sql | null = null;
-let schemaReady: Promise<void> | null = null;
 
 function connect(): Sql {
   const url = process.env.DATABASE_URL;
@@ -20,41 +19,13 @@ function connect(): Sql {
   });
 }
 
-async function ensureSchema(sql: Sql) {
-  await sql`
-    CREATE TABLE IF NOT EXISTS users (
-      id SERIAL PRIMARY KEY,
-      username TEXT NOT NULL UNIQUE,
-      password_hash TEXT NOT NULL,
-      role TEXT NOT NULL CHECK (role IN ('student', 'teacher')),
-      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-    )
-  `;
-  await sql`
-    CREATE TABLE IF NOT EXISTS sessions (
-      token_hash TEXT PRIMARY KEY,
-      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      expires_at TIMESTAMPTZ NOT NULL,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-    )
-  `;
-  await sql`CREATE INDEX IF NOT EXISTS sessions_user_id_idx ON sessions (user_id)`;
-}
-
 /**
- * 获取数据库连接；首次调用时自动建表（CREATE TABLE IF NOT EXISTS）。
+ * 获取数据库连接。表结构由 `npm run db:migrate` 管理，不在运行时自动建表。
  */
 export async function getDb(): Promise<Sql> {
   if (!client) {
     client = connect();
   }
-  if (!schemaReady) {
-    schemaReady = ensureSchema(client).catch((err) => {
-      schemaReady = null;
-      throw err;
-    });
-  }
-  await schemaReady;
   return client;
 }
 

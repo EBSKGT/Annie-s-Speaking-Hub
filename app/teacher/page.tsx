@@ -15,12 +15,12 @@ export default function TeacherPage() {
 }
 
 async function TeacherHome() {
-  const user = await requireRole("teacher");
+  const user = await requireRole(["teacher", "admin"]);
 
   return (
     <div className="max-w-2xl mx-auto space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">老师端 · {user.username}</h1>
+        <h1 className="text-2xl font-bold">老师端 · {user.display_name}</h1>
         <LogoutButton />
       </div>
       <p className="text-slate-600">
