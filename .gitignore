@@ -34,6 +34,15 @@ yarn-error.log*
 .env*
 !.env.example
 
+# secret / key files
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+secrets/
+credentials/
+
 # vercel
 .vercel
 
