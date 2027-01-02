@@ -61,6 +61,7 @@ export default function PracticeSessionClient({
     return initialDetail.answers[index]?.transcript_final ?? "";
   });
   const [configStatus, setConfigStatus] = useState<ConfigStatus | null>(null);
+  const [configStatusError, setConfigStatusError] = useState("");
   const [playState, setPlayState] = useState<PlayState>("idle");
   const [playMessage, setPlayMessage] = useState("");
   const [recordingActive, setRecordingActive] = useState(false);
@@ -82,13 +83,27 @@ export default function PracticeSessionClient({
     let active = true;
     apiFetch("/api/practice/config-status", { cache: "no-store" })
       .then(async (res) => {
-        if (!res.ok) return;
         const data = await res.json().catch(() => null);
-        if (active && data?.stt && data?.ai) {
+        if (!active) return;
+        if (!res.ok) {
+          setConfigStatusError(
+            data?.error ??
+              `获取转写/评分配置状态失败（HTTP ${res.status}）`,
+          );
+          return;
+        }
+        if (data?.stt && data?.ai) {
           setConfigStatus(data as ConfigStatus);
+          setConfigStatusError("");
         }
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (active) {
+          setConfigStatusError(
+            errorMessage(err, "获取转写/评分配置状态失败"),
+          );
+        }
+      });
     return () => {
       active = false;
     };
@@ -247,7 +262,10 @@ export default function PracticeSessionClient({
           body: blob,
         });
         if (!putRes.ok) {
-          uploadError = `录音上传失败（HTTP ${putRes.status}），请重试`;
+          const putText = await putRes.text().catch(() => "");
+          uploadError = `录音上传失败（HTTP ${putRes.status}${
+            putText.trim() ? `：${putText.trim().slice(0, 160)}` : ""
+          }），请重新录音或稍后重试`;
         } else {
           const confirmRes = await apiFetch(base, {
             method: "POST",
@@ -579,6 +597,12 @@ export default function PracticeSessionClient({
           退出
         </button>
       </header>
+
+      {configStatusError && (
+        <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+          {configStatusError}
+        </p>
+      )}
 
       {configStatus &&
         (!configStatus.stt.configured || !configStatus.ai.configured) && (

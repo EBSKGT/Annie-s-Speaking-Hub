@@ -48,8 +48,39 @@ export function getSttConfigStatus(): {
 
 function transcriptionsUrl(baseUrl: string): string {
   const trimmed = baseUrl.replace(/\/+$/, "");
-  if (trimmed.endsWith("/audio/transcriptions")) return trimmed;
+  if (/\/audio\/transcriptions$/i.test(trimmed)) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.pathname === "" || parsed.pathname === "/") {
+      // 常见配置只填写域名时自动补全 OpenAI 兼容接口的 /v1 前缀
+      return `${trimmed}/v1/audio/transcriptions`;
+    }
+  } catch {
+    // 非法 URL 保留原样，让请求阶段返回明确错误
+  }
   return `${trimmed}/audio/transcriptions`;
+}
+
+function sttErrorHint(status: number): string {
+  if (status === 401 || status === 403) {
+    return "请检查 STT_API_KEY 是否正确、是否有语音转写权限";
+  }
+  if (status === 404) {
+    return "请检查 STT_BASE_URL 是否正确（OpenAI 兼容接口通常为 https://api.openai.com/v1）";
+  }
+  if (status === 400 || status === 415 || status === 422) {
+    return "请检查 STT_MODEL 是否支持语音转写，以及音频格式是否被服务支持";
+  }
+  if (status === 413) {
+    return "录音文件过大，请缩短录音后重试";
+  }
+  if (status === 429) {
+    return "语音转写服务频率或额度受限，请稍后重试";
+  }
+  if (status >= 500) {
+    return "语音转写服务暂时不可用，请稍后重试";
+  }
+  return "";
 }
 
 function extFromMime(mime: string): string {
@@ -106,8 +137,9 @@ export async function transcribeAudio(input: {
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const url = transcriptionsUrl(config.baseUrl);
   try {
-    const response = await fetch(transcriptionsUrl(config.baseUrl), {
+    const response = await fetch(url, {
       method: "POST",
       headers: { Authorization: `Bearer ${config.apiKey}` },
       body: form,
@@ -117,17 +149,25 @@ export async function transcribeAudio(input: {
     const rawText = await response.text();
     if (!response.ok) {
       const snippet = rawText.slice(0, 300).replace(/\s+/g, " ").trim();
+      const hint = sttErrorHint(response.status);
       throw new SttRequestError(
-        `语音转写服务返回错误（HTTP ${response.status}）：${
-          snippet || "无详细信息"
-        }`,
+        `语音转写服务返回错误（HTTP ${response.status}，地址 ${url}，模型 ${
+          config.model
+        }）：${snippet || "无详细信息"}${hint ? `。${hint}` : ""}`,
       );
     }
     let data: unknown;
     try {
       data = JSON.parse(rawText);
     } catch {
-      throw new SttRequestError("语音转写服务返回的内容不是合法 JSON");
+      const plain = rawText.trim();
+      if (plain && !/^\s*</.test(plain)) {
+        // 部分兼容服务忽略 response_format=json 直接返回纯文本
+        return plain;
+      }
+      throw new SttRequestError(
+        `语音转写服务返回的内容不是合法 JSON（地址 ${url}），请检查 STT_BASE_URL 是否为 OpenAI 兼容接口`,
+      );
     }
     const text = extractTranscriptText(data).trim();
     if (!text) {

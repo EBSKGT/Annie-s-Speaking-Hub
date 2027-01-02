@@ -11,6 +11,7 @@ import {
 } from "../_shared/registration.ts";
 import { updateProfileEmailByAuthUserId } from "../_shared/settings.ts";
 import {
+  getServerAuthAdminClient,
   getServerAuthClient,
   isAuthConfigError,
   mapAuthError,
@@ -356,6 +357,65 @@ const handlers: Record<string, Handler> = {
       if (!data.user) {
         return fail("发送验证码失败：认证服务未返回用户信息，请稍后重试", 502);
       }
+
+      // 以真实 Auth 用户 id 为准，避免 Supabase 对已存在邮箱返回占位用户时拿不到真实 id
+      let authUserId = data.user.id;
+      let resolvedAuthUser = false;
+      try {
+        const authUserRows = await db<{ id: string }[]>`
+          SELECT id FROM auth.users WHERE lower(email) = ${email} LIMIT 1
+        `;
+        if (authUserRows[0]?.id) {
+          authUserId = authUserRows[0].id;
+          resolvedAuthUser = true;
+        }
+      } catch (lookupErr) {
+        console.warn("[register start] lookup auth.users failed", lookupErr);
+      }
+
+      const adminAuth = getServerAuthAdminClient();
+      if (!resolvedAuthUser) {
+        try {
+          for (let page = 1; page <= 10; page += 1) {
+            const listed = await adminAuth.auth.admin.listUsers({
+              page,
+              perPage: 200,
+            });
+            if (listed.error || !listed.data?.users?.length) break;
+            const found = listed.data.users.find(
+              (item) => (item.email ?? "").toLowerCase() === email,
+            );
+            if (found) {
+              authUserId = found.id;
+              break;
+            }
+            if (listed.data.users.length < 200) break;
+          }
+        } catch (listErr) {
+          console.warn("[register start] listUsers failed", listErr);
+        }
+      }
+
+      // 强制写入本次注册的身份意图，防止旧账号残留的 pending_role=student 覆盖教师邀请码注册
+      const { error: metadataError } = await adminAuth.auth.admin.updateUserById(
+        authUserId,
+        {
+          user_metadata: {
+            pending_role: role,
+            pending_invite_code:
+              role === "teacher" ? inviteCode.toUpperCase() : null,
+          },
+        },
+      );
+      if (metadataError) {
+        console.error("[register start] update metadata failed", metadataError);
+        return fail(
+          `保存注册身份信息失败：${metadataError.message || "请稍后重试"}`,
+          502,
+          "metadata_update_failed",
+        );
+      }
+
       // Supabase 对已存在的邮箱可能返回 identities 为空的占位用户，此时直接再次发送验证码
       const identities = (
         data.user as { identities?: unknown[] | null }
@@ -447,7 +507,18 @@ const handlers: Record<string, Handler> = {
         console.warn("[register verify-otp] session missing after successful verifyOtp");
       }
 
-      const metadata = authUser.user_metadata ?? {};
+      // 以 Admin 查询到的最新用户信息为准，确保读取到 register_start 刚写入的身份意图
+      let latestAuthUser = authUser;
+      try {
+        const adminAuth = getServerAuthAdminClient();
+        const latest = await adminAuth.auth.admin.getUserById(authUser.id);
+        if (!latest.error && latest.data.user) {
+          latestAuthUser = latest.data.user;
+        }
+      } catch (fetchUserErr) {
+        console.warn("[register verify-otp] refresh auth user failed", fetchUserErr);
+      }
+      const metadata = latestAuthUser.user_metadata ?? {};
       const role: Role =
         metadata.pending_role === "teacher" ? "teacher" : "student";
       const pendingInviteCode =
@@ -456,8 +527,28 @@ const handlers: Record<string, Handler> = {
         metadata.pending_invite_code.trim()
           ? metadata.pending_invite_code.trim().toUpperCase()
           : null;
+      if (role === "teacher" && !pendingInviteCode) {
+        return fail(
+          "教师注册缺少有效的邀请码信息，请重新选择教师注册并填写邀请码",
+          400,
+          "invite_missing",
+        );
+      }
 
       const db = await getDb();
+      if (role === "teacher" && pendingInviteCode) {
+        const codeRows = await db<InviteCodeRow[]>`
+          SELECT id, code, max_uses, used_count, expires_at, is_active
+          FROM teacher_invite_codes
+          WHERE UPPER(code) = UPPER(${pendingInviteCode})
+          LIMIT 1
+        `;
+        const inviteError = validateInviteCodeRow(codeRows[0]);
+        if (inviteError) {
+          return fail(inviteError, 400, "invite_invalid");
+        }
+      }
+
       const existingRows = await db<ExistingProfileRow[]>`
         SELECT id, role, display_name, email, extra
         FROM profiles
@@ -476,11 +567,21 @@ const handlers: Record<string, Handler> = {
         }
         await db`
           UPDATE profiles
-          SET email = ${email}, updated_at = now()
+          SET email = ${email},
+              role = ${role},
+              target_score = CASE WHEN ${role} = 'student' THEN COALESCE(target_score, 6.5) ELSE target_score END,
+              updated_at = now()
           WHERE id = ${existing.id}
         `;
         if (pendingInviteCode) {
           await updatePendingInviteCode(existing.id, pendingInviteCode);
+        } else if (role === "student") {
+          await db`
+            UPDATE profiles
+            SET extra = COALESCE(extra, '{}'::jsonb) - 'pending_invite_code',
+                updated_at = now()
+            WHERE id = ${existing.id}
+          `;
         }
       } else {
         const emailTaken = await db<{ id: number }[]>`
