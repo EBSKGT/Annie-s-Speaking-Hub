@@ -110,6 +110,17 @@ export default function UserMenu() {
             <BookIcon className="h-4 w-4 text-slate-500" />
             我的作业记录
           </Link>
+          {user.role === "teacher" && (
+            <Link
+              href="/teacher"
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className={itemClass}
+            >
+              <UserIcon className="h-4 w-4 text-slate-500" />
+              教师端
+            </Link>
+          )}
           {user.role === "admin" && (
             <Link
               href="/admin"

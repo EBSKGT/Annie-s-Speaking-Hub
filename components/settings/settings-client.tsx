@@ -431,7 +431,10 @@ export default function SettingsClient({
     }
   }
 
-  const showTargetScore = profile.role === "student" || profile.role === "admin";
+  const showTargetScore =
+    profile.role === "student" ||
+    profile.role === "teacher" ||
+    profile.role === "admin";
 
   function stepTargetScore(delta: number) {
     setTargetScore((prev) => {

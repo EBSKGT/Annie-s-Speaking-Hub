@@ -79,7 +79,7 @@ const handlers: Record<string, Handler> = {
   },
 
   target_score: async (payload, ctx) => {
-    const user = await ctx.authorize(["student", "admin"]);
+    const user = await ctx.authorize(["student", "teacher", "admin"]);
     const body = payload.body;
 
     if (!isValidTargetScore(body.target_score)) {

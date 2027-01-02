@@ -16,6 +16,9 @@ export default function StudentPage() {
                 {user.role === "admin" && (
                   <BackLink href="/admin" label="返回管理后台" />
                 )}
+                {user.role === "teacher" && (
+                  <BackLink href="/teacher" label="返回教师端" />
+                )}
                 <h1 className="text-2xl font-bold">Annie&apos;s Speaking Hub</h1>
               </div>
               <UserMenu />

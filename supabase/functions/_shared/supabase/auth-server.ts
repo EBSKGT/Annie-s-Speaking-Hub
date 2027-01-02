@@ -205,6 +205,26 @@ export function mapAuthError(
     };
   }
   if (
+    lowerCode === "email_address_not_authorized" ||
+    /email address.*not authorized/i.test(lowerMsg)
+  ) {
+    return {
+      code: "email_not_authorized",
+      status: 400,
+      message: "该邮箱域名不允许注册，请联系管理员检查 Supabase Auth 配置",
+    };
+  }
+  if (
+    lowerCode === "otp_disabled" ||
+    /otp.*disabled|otp.*not enabled/i.test(lowerMsg)
+  ) {
+    return {
+      code: "otp_disabled",
+      status: 503,
+      message: "Supabase Auth 未启用邮箱验证码（OTP）登录/注册，请联系管理员检查配置",
+    };
+  }
+  if (
     lowerCode === "weak_password" ||
     /password.*(weak|least|short)/i.test(lowerMsg)
   ) {

@@ -20,7 +20,7 @@ export default function TeacherPage() {
               </div>
               <UserMenu />
             </div>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-3">
               <Link
                 href="/teacher/classes"
                 className="block rounded-xl border border-blue-200 bg-white p-5 shadow-sm transition hover:border-blue-400 hover:shadow"
@@ -38,6 +38,17 @@ export default function TeacherPage() {
               >
                 <div className="text-lg font-semibold text-slate-900">
                   材料池
+                </div>
+                <div className="mt-4 flex justify-end">
+                  <EnterChevron />
+                </div>
+              </Link>
+              <Link
+                href="/student"
+                className="block rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-blue-400 hover:shadow"
+              >
+                <div className="text-lg font-semibold text-slate-900">
+                  学生端
                 </div>
                 <div className="mt-4 flex justify-end">
                   <EnterChevron />

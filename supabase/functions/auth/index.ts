@@ -100,6 +100,34 @@ const handlers: Record<string, Handler> = {
         `;
         profile = rows[0];
         if (!profile) {
+          // 检查是否为尚未完成邮箱验证或未绑定资料的 Supabase Auth 用户
+          try {
+            const authProbe = getServerAuthClient();
+            const probe = await authProbe.auth.signInWithPassword({
+              email,
+              password: password as string,
+            });
+            if (probe.error) {
+              const info = mapAuthError(probe.error, "signIn");
+              if (info.code === "email_not_confirmed") {
+                return fail(
+                  "邮箱尚未验证，请切换到注册页重新发送验证码并完成邮箱验证",
+                  403,
+                  "email_not_confirmed",
+                );
+              }
+              return fail("账号不存在，请先注册", 404, "account_not_found");
+            }
+            if (probe.data.user?.email_confirmed_at) {
+              return fail(
+                "该邮箱已在认证系统中存在但未绑定账号资料，请联系管理员处理",
+                409,
+                "auth_orphan",
+              );
+            }
+          } catch {
+            // 认证探测失败时保持原提示
+          }
           return fail("账号不存在，请先注册", 404, "account_not_found");
         }
       } else {
@@ -277,12 +305,21 @@ const handlers: Record<string, Handler> = {
     try {
       const db = await getDb();
 
-      const existingProfile = await db<{ id: number }[]>`
-        SELECT id FROM profiles
+      const existingProfile = await db<
+        { id: number; extra: unknown }[]
+      >`
+        SELECT id, extra FROM profiles
         WHERE lower(email) = ${email}
         LIMIT 1
       `;
       if (existingProfile[0]) {
+        if (registrationStatusOf(existingProfile[0].extra) === "pending_profile") {
+          return fail(
+            "该邮箱已通过验证码验证但尚未设置昵称，请直接登录继续完成注册",
+            409,
+            "registration_pending",
+          );
+        }
         return fail("该邮箱已注册，请直接登录", 409, "email_registered");
       }
 
@@ -317,7 +354,39 @@ const handlers: Record<string, Handler> = {
         return fail(info.message, info.status, info.code);
       }
       if (!data.user) {
-        return fail("发送验证码失败，请稍后重试", 502);
+        return fail("发送验证码失败：认证服务未返回用户信息，请稍后重试", 502);
+      }
+      // Supabase 对已存在的邮箱可能返回 identities 为空的占位用户，此时直接再次发送验证码
+      const identities = (
+        data.user as { identities?: unknown[] | null }
+      ).identities;
+      if (Array.isArray(identities) && identities.length === 0) {
+        const { error: resendError } = await auth.auth.resend({
+          type: "signup",
+          email,
+        });
+        if (resendError) {
+          const info = mapAuthError(resendError, "resend");
+          if (info.code === "user_already_exists") {
+            return fail(
+              "该邮箱已在认证系统中存在但未绑定注册资料，请联系管理员处理",
+              409,
+              "auth_orphan",
+            );
+          }
+          return fail(
+            `该邮箱此前已提交过注册，重新发送验证码失败：${info.message}`,
+            info.status,
+            info.code,
+          );
+        }
+        return json({
+          ok: true,
+          requiresVerification: true,
+          email,
+          role,
+          resent: true,
+        });
       }
       // 若 Supabase 未开启邮箱验证（Confirm email），signUp 会直接返回已确认会话，验证码流程无法进行
       if (data.session && data.user.email_confirmed_at) {
@@ -354,8 +423,8 @@ const handlers: Record<string, Handler> = {
       return fail(emailError, 400);
     }
     const token = typeof body.token === "string" ? body.token.trim() : "";
-    if (!/^\d{6}$/.test(token)) {
-      return fail("请输入 6 位数字邮箱验证码", 400);
+    if (!/^\d{6,10}$/.test(token)) {
+      return fail("请输入 6–10 位数字邮箱验证码（以邮件实际收到的位数为准）", 400);
     }
 
     try {
@@ -372,6 +441,10 @@ const handlers: Record<string, Handler> = {
       const authUser = data.user;
       if (!authUser?.id) {
         return fail("验证码验证失败，请重新获取验证码", 400);
+      }
+      if (!data.session) {
+        // 极少数情况下 verifyOtp 已确认邮箱但未返回会话，后续可让用户用密码登录继续完善资料
+        console.warn("[register verify-otp] session missing after successful verifyOtp");
       }
 
       const metadata = authUser.user_metadata ?? {};

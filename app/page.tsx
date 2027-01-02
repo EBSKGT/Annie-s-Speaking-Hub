@@ -32,6 +32,10 @@ type Mode = "login" | "register";
 type RegisterStep = "form" | "otp";
 type RegisterRole = "student" | "teacher";
 
+const OTP_MIN_LENGTH = 6;
+const OTP_MAX_LENGTH = 10;
+const OTP_PATTERN = /^\d{6,10}$/;
+
 function homePathForRole(role: string) {
   if (role === "admin") return "/admin";
   if (role === "teacher") return "/teacher";
@@ -157,7 +161,9 @@ export default function Home() {
       setRegisterStep("otp");
       setCooldown(60);
       setNotice(
-        "验证码已发送（6 位数字），请查收邮箱（含垃圾箱），并在下方输入。",
+        data.resent
+          ? "该邮箱此前已提交过注册，验证码已重新发送，请查收邮箱后输入验证码。"
+          : "验证码已发送，请查收邮箱（含垃圾箱），在下方输入邮件中的数字验证码。",
       );
     } catch (err) {
       setError(errorMessage(err, "发送验证码失败，请稍后再试"));
@@ -169,8 +175,11 @@ export default function Home() {
   async function handleVerifyOtp(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError("");
-    if (!/^\d{6}$/.test(otp.trim())) {
-      setError("请输入 6 位数字验证码");
+    const token = otp.trim();
+    if (!OTP_PATTERN.test(token)) {
+      setError(
+        `请输入 ${OTP_MIN_LENGTH}–${OTP_MAX_LENGTH} 位数字验证码（以邮件实际收到的位数为准）`,
+      );
       return;
     }
     setPending(true);
@@ -178,11 +187,16 @@ export default function Home() {
       const res = await apiFetch("/api/auth/register/verify-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: otpEmail, token: otp.trim() }),
+        body: JSON.stringify({ email: otpEmail, token }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error ?? "验证码验证失败，请稍后重试");
+        return;
+      }
+      if (!data.session) {
+        switchMode("login");
+        setNotice("邮箱验证成功，请使用邮箱和密码登录继续完善注册资料。");
         return;
       }
       await storeSupabaseSession(data.session);
@@ -414,7 +428,7 @@ export default function Home() {
               {pending ? "发送验证码中…" : "发送邮箱验证码"}
             </button>
             <p className="text-xs text-slate-500">
-              下一步将向邮箱发送 6 位验证码；验证通过后设置昵称完成注册。
+              下一步将向邮箱发送验证码；验证通过后设置昵称完成注册。
             </p>
           </form>
         )}
@@ -426,18 +440,28 @@ export default function Home() {
                 验证码已发送至 <span className="font-medium">{otpEmail}</span>
               </p>
               <label htmlFor="otp" className="block text-sm mb-1 mt-3">
-                6 位邮箱验证码
+                邮箱验证码
               </label>
               <input
                 id="otp"
                 inputMode="numeric"
-                maxLength={6}
+                maxLength={OTP_MAX_LENGTH}
                 className="w-full border rounded px-3 py-2 tracking-widest text-center text-lg"
                 value={otp}
-                onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                placeholder="请输入 6 位数字"
+                onChange={(e) =>
+                  setOtp(
+                    e.target.value
+                      .replace(/\D/g, "")
+                      .slice(0, OTP_MAX_LENGTH),
+                  )
+                }
+                placeholder="请输入邮件中的数字验证码"
                 autoComplete="one-time-code"
+                aria-describedby="otpHint"
               />
+              <p id="otpHint" className="mt-1 text-xs text-slate-400">
+                支持 {OTP_MIN_LENGTH}–{OTP_MAX_LENGTH} 位数字（例如 8 位）。
+              </p>
             </div>
 
             {notice && (
@@ -453,7 +477,7 @@ export default function Home() {
 
             <button
               type="submit"
-              disabled={pending}
+              disabled={pending || !OTP_PATTERN.test(otp.trim())}
               className="w-full bg-blue-600 text-white rounded py-2 hover:bg-blue-700 disabled:opacity-60"
             >
               {pending ? "验证中…" : "验证并继续"}
