@@ -248,6 +248,12 @@ export async function apiFetch(
     /Requested function was not found/i.test(serverMessage || rawText)
   ) {
     message = `Edge Function「${route.fn}」尚未部署（HTTP 404）：Requested function was not found。`;
+  } else if (/Invalid API key|Invalid JWT|no API key/i.test(serverMessage || rawText)) {
+    message = `Edge Function「${route.fn}」API Key 校验失败（HTTP ${res.status}）：请确认 NEXT_PUBLIC_SUPABASE_ANON_KEY 与当前 Supabase 项目匹配（sb_publishable_ 与 eyJ 旧 key 不可混用），并确认已关闭网关层 verify_jwt。原始信息：${serverMessage || rawText.trim().slice(0, 160)}`;
+  } else if (res.status === 401 && !serverMessage) {
+    message = `Edge Function「${route.fn}」鉴权失败（HTTP 401）：可能是登录会话已过期、apikey 与项目不匹配，或网关开启了 verify_jwt。`;
+  } else if (res.status >= 500 && serverMessage === "服务暂时不可用，请稍后再试") {
+    message = `Edge Function「${route.fn}」服务端处理失败（HTTP ${res.status}）：常见原因是数据库迁移未执行/字段不存在、环境变量缺失或 SQL 错误，请查看 Supabase Edge Functions 日志。`;
   } else if (!serverMessage) {
     message = rawText.trim()
       ? `Edge Function「${route.fn}」返回 HTTP ${res.status}：${rawText
