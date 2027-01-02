@@ -28,9 +28,27 @@ const DEFAULT_VOLC_ENDPOINT =
   "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_nostream";
 const DEFAULT_LANGUAGE = "en-US";
 
+/** 清洗复制粘贴带来的 BOM、首尾引号、Bearer 前缀、换行和零宽字符 */
+function sanitizeEnvValue(raw: string | undefined): string {
+  if (!raw) return "";
+  let value = raw
+    .replace(/^\uFEFF/, "")
+    .replace(/[\u200B-\u200D\u2060]/g, "")
+    .trim();
+  value = value.replace(/^["'`“”‘’]+|["'`“”‘’]+$/g, "").trim();
+  value = value.replace(/^bearer\s+/i, "").trim();
+  // API Key 内部不应包含空格或换行
+  value = value.replace(/\s+/g, "");
+  return value;
+}
+
+function readVolcengineApiKey(): string {
+  return sanitizeEnvValue(Deno.env.get("VOLCENGINE_API_KEY"));
+}
+
 export function getSttMissingEnv(): string[] {
   const missing: string[] = [];
-  if (!Deno.env.get("VOLCENGINE_API_KEY")?.trim()) {
+  if (!readVolcengineApiKey()) {
     missing.push("VOLCENGINE_API_KEY");
   }
   return missing;
@@ -41,7 +59,7 @@ export function getSttConfigStatus(): {
   config: SttConfig | null;
   error: string | null;
 } {
-  const apiKey = Deno.env.get("VOLCENGINE_API_KEY")?.trim() ?? "";
+  const apiKey = readVolcengineApiKey();
   if (!apiKey) {
     return {
       config: null,
@@ -54,13 +72,14 @@ export function getSttConfigStatus(): {
       provider: "volcengine-bigasr",
       apiKey,
       resourceId:
-        Deno.env.get("VOLCENGINE_ASR_RESOURCE_ID")?.trim() ||
+        sanitizeEnvValue(Deno.env.get("VOLCENGINE_ASR_RESOURCE_ID")) ||
         DEFAULT_VOLC_RESOURCE_ID,
       endpoint:
         Deno.env.get("VOLCENGINE_ASR_ENDPOINT")?.trim() ||
         DEFAULT_VOLC_ENDPOINT,
       language:
-        Deno.env.get("VOLCENGINE_ASR_LANGUAGE")?.trim() || DEFAULT_LANGUAGE,
+        sanitizeEnvValue(Deno.env.get("VOLCENGINE_ASR_LANGUAGE")) ||
+        DEFAULT_LANGUAGE,
     },
     error: null,
   };
@@ -470,11 +489,21 @@ async function transcribeWithVolcengine(
       res?.on("end", () => {
         const status = res?.statusCode ?? 0;
         const detail = body.replace(/\s+/g, " ").trim().slice(0, 300);
+        console.error("[stt] volcengine handshake rejected", {
+          status,
+          resourceId: config.resourceId,
+          apiKeyLength: config.apiKey.length,
+          body: detail,
+        });
+        const authHint =
+          status === 401 || status === 403 || /invalid x-api-key/i.test(detail)
+            ? ` 当前服务端读取到的 VOLCENGINE_API_KEY 长度为 ${config.apiKey.length}，资源 ID 为 ${config.resourceId}。请确认填写的是豆包语音新版控制台（控制台 > API Key 管理）创建的 API Key，而不是旧版 AppID/Access Token 或火山方舟 Ark API Key；并确认该 Key 已开通流式语音识别2.0。`
+            : "";
         finish(
           new SttRequestError(
             `火山引擎 WebSocket 握手被拒绝（HTTP ${status}${
               res?.statusMessage ? ` ${res.statusMessage}` : ""
-            }${detail ? `）：${detail}` : "）"}。请检查 VOLCENGINE_API_KEY 是否有效、已开通对应语音识别服务，以及资源 ID（${config.resourceId}）是否有权限`,
+            }${detail ? `）：${detail}` : "）"}。${authHint}`.trim(),
           ),
         );
       });
