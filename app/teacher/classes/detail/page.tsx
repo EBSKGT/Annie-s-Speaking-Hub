@@ -58,6 +58,7 @@ function ClassDetail({ id }: { id: string }) {
   const [topicsLoaded, setTopicsLoaded] = useState(false);
   const [topicsLoading, setTopicsLoading] = useState(false);
   const [topicsError, setTopicsError] = useState("");
+  const [topicsRetryKey, setTopicsRetryKey] = useState(0);
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -102,7 +103,7 @@ function ClassDetail({ id }: { id: string }) {
   }, [id]);
 
   useEffect(() => {
-    if (!showAssign || topicsLoaded || topicsLoading) return;
+    if (!showAssign || topicsLoaded) return;
     let active = true;
     const timer = window.setTimeout(() => {
       if (!active) return;
@@ -111,16 +112,14 @@ function ClassDetail({ id }: { id: string }) {
       apiFetch("/api/classes/available-topics", { cache: "no-store" })
         .then(async (res) => {
           const data = await res.json().catch(() => ({}));
-          if (!res.ok) throw new Error(data.error ?? "加载主题失败");
-          if (active) {
-            setTopics((data.topics as AvailableTopic[]) ?? []);
-            setTopicsLoaded(true);
-          }
+          if (!res.ok) throw new Error(data.error ?? "加载题库失败");
+          if (!active) return;
+          setTopics((data.topics as AvailableTopic[]) ?? []);
+          setTopicsLoaded(true);
         })
         .catch((err) => {
-          if (active) {
-            setTopicsError(err instanceof Error ? err.message : "加载主题失败");
-          }
+          if (!active) return;
+          setTopicsError(err instanceof Error ? err.message : "加载题库失败");
         })
         .finally(() => {
           if (active) setTopicsLoading(false);
@@ -130,7 +129,7 @@ function ClassDetail({ id }: { id: string }) {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [showAssign, topicsLoaded, topicsLoading]);
+  }, [showAssign, topicsLoaded, topicsRetryKey]);
 
   const selectedAvailable = useMemo(() => {
     return topics
@@ -586,7 +585,19 @@ function ClassDetail({ id }: { id: string }) {
                 <p className="text-sm text-slate-500">正在加载题库…</p>
               )}
               {topicsError && (
-                <p className="text-sm text-red-600">{topicsError}</p>
+                <div className="flex flex-wrap items-center gap-2 text-sm text-red-600">
+                  <span>{topicsError}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTopicsError("");
+                      setTopicsRetryKey((key) => key + 1);
+                    }}
+                    className="rounded border border-red-300 bg-white px-2 py-1 text-xs text-red-700 hover:bg-red-50"
+                  >
+                    重新加载题库
+                  </button>
+                </div>
               )}
               {!topicsLoading && !topicsError && topics.length === 0 && topicsLoaded && (
                 <p className="text-sm text-slate-500">暂无可用题目</p>

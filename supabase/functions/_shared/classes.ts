@@ -454,8 +454,9 @@ export async function getTeacherClassDetail(input: {
   members: ClassMemberItem[];
   assignments: AssignmentSummary[];
 }> {
-  const classRow = await requireClassForTeacher(input.classId, input.user);
+  if (!isUuid(input.classId)) throw new ClassError("班级不存在", 404);
   const db = await getDb();
+  // 单次查询完成权限校验与班级信息读取，避免重复查一次 classes
   const fullRows = await db<
     {
       id: string;
@@ -468,25 +469,32 @@ export async function getTeacherClassDetail(input: {
     }[]
   >`
     SELECT id, name, join_code, avatar_url, description, teacher_id, created_at
-    FROM classes WHERE id = ${classRow.id} LIMIT 1
+    FROM classes WHERE id = ${input.classId} LIMIT 1
   `;
   const info = fullRows[0];
-  const memberRows = await db<
-    {
-      student_id: number;
-      display_name: string;
-      real_name: string | null;
-      email: string | null;
-      joined_at: Date | string;
-    }[]
-  >`
-    SELECT cm.student_id, p.display_name, p.real_name, p.email, cm.joined_at
-    FROM class_members cm
-    JOIN profiles p ON p.id = cm.student_id
-    WHERE cm.class_id = ${classRow.id}
-    ORDER BY cm.joined_at ASC
-  `;
-  const assignments = await listAssignmentSummaries(classRow.id);
+  if (!info) throw new ClassError("班级不存在", 404);
+  if (input.user.role !== "admin" && info.teacher_id !== input.user.id) {
+    throw new ClassError("无权访问该班级", 403);
+  }
+  // 成员列表与作业统计并行查询，减少串行 RTT
+  const [memberRows, assignments] = await Promise.all([
+    db<
+      {
+        student_id: number;
+        display_name: string;
+        real_name: string | null;
+        email: string | null;
+        joined_at: Date | string;
+      }[]
+    >`
+      SELECT cm.student_id, p.display_name, p.real_name, p.email, cm.joined_at
+      FROM class_members cm
+      JOIN profiles p ON p.id = cm.student_id
+      WHERE cm.class_id = ${info.id}
+      ORDER BY cm.joined_at ASC
+    `,
+    listAssignmentSummaries(info.id),
+  ]);
   return {
     class_info: {
       id: info.id,
