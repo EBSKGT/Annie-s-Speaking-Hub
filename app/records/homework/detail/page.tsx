@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadingState } from "@/components/loading-state";
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import SessionReview from "@/components/records/session-review";
@@ -107,7 +108,7 @@ function HomeworkDetail({ id }: { id: string }) {
     }
   }
 
-  if (loading) return <p className="text-sm text-slate-500">正在加载…</p>;
+  if (loading) return <LoadingState label="正在加载作业记录…" />;
   if (error) {
     return (
       <div className="space-y-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
@@ -265,7 +266,7 @@ export default function HomeworkDetailPage() {
       <RequireAuth roles={["student", "teacher", "admin"]}>
         {() => (
           <div className="mx-auto max-w-3xl">
-            <Suspense fallback={<p className="text-sm text-slate-500">正在加载…</p>}>
+            <Suspense fallback={<LoadingState label="正在加载作业记录…" />}>
               <DetailView />
             </Suspense>
           </div>

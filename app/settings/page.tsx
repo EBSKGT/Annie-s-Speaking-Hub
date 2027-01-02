@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadingState } from "@/components/loading-state";
 import { useEffect, useState, type ComponentProps } from "react";
 import SettingsClient from "@/components/settings/settings-client";
 import { apiFetch } from "@/lib/api-client";
@@ -63,7 +64,7 @@ function SettingsLoader({ user }: { user: AuthUser }) {
     );
   }
   if (!profile) {
-    return <p className="mx-auto max-w-2xl text-slate-500">正在加载个人资料…</p>;
+    return <LoadingState label="正在加载个人资料…" />;
   }
   return (
     <SettingsClient profile={profile} homePath={homePathForRole(user.role)} />

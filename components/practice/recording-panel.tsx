@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { acquireMicrophone, MicrophoneError } from "@/lib/practice/microphone";
+import { Spinner } from "@/components/loading-state";
 
 function formatSeconds(ms: number): string {
   const totalSeconds = Math.floor(ms / 1000);
@@ -217,9 +218,12 @@ export default function RecordingPanel({
           {formatSeconds(displayDuration)}
         </span>
 
-        <span className="text-xs text-slate-500">
-          {uploading && "录音上传中…"}
-          {!uploading && transcribing && "录音已上传，正在转写口语稿…"}
+        <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
+          {(uploading || transcribing || phase === "requesting") && (
+            <Spinner size="sm" />
+          )}
+          {uploading && "正在上传录音…"}
+          {!uploading && transcribing && "正在转写口语稿…"}
           {!uploading && !transcribing && phase === "requesting" && "等待麦克风权限…"}
           {!uploading && !transcribing && phase === "recording" && "录音中…"}
           {!uploading &&

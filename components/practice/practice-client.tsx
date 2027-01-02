@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiFetch, errorMessage } from "@/lib/api-client";
+import { InlineLoading, LoadingState } from "@/components/loading-state";
 import {
   availableQuestionCount,
   buildPracticeQueue,
@@ -16,12 +17,23 @@ import {
   type TargetScore,
 } from "@/lib/practice/types";
 
+type TopicsCacheEntry = {
+  data: PracticeTopicsResponse;
+  expiresAt: number;
+};
+
+const topicsCache = new Map<number, TopicsCacheEntry>();
+const TOPICS_CACHE_TTL_MS = 30_000;
+
 export default function PracticeClient({
   defaultTargetScore,
+  initialPart = 1,
 }: {
   defaultTargetScore?: number;
+  initialPart?: 1 | 2;
 }) {
   const router = useRouter();
+  const [part, setPart] = useState<1 | 2>(initialPart === 2 ? 2 : 1);
   const [accountTargetScore, setAccountTargetScore] = useState<TargetScore>(
     isValidTargetScore(defaultTargetScore)
       ? defaultTargetScore
@@ -75,39 +87,57 @@ export default function PracticeClient({
     };
   }, []);
 
-  // 加载 P1 当季新题 + 上季老题
+  // 加载当季新题 + 上季老题：part=1 为 P1，part=2 为 P2+P3 合并题库
   useEffect(() => {
     let active = true;
-    apiFetch("/api/practice/topics?part=1", { cache: "no-store" })
-      .then(async (res) => {
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          throw new Error(data.error ?? "加载题目失败");
-        }
-        if (active) {
-          setTopicsData(data as PracticeTopicsResponse);
-          setLoadError("");
-        }
-      })
-      .catch((err) => {
-        if (active) {
-          setLoadError(
-            err instanceof Error ? err.message : "加载题目失败，请稍后重试",
-          );
-        }
-      })
-      .finally(() => {
-        if (active) setLoadingTopics(false);
-      });
+    const timer = window.setTimeout(() => {
+      if (!active) return;
+      const cached = reloadKey === 0 ? topicsCache.get(part) : undefined;
+      if (cached && cached.expiresAt > Date.now()) {
+        setTopicsData(cached.data);
+        setLoadError("");
+        setLoadingTopics(false);
+        return;
+      }
+      setLoadingTopics(true);
+      setLoadError("");
+      apiFetch(`/api/practice/topics?part=${part}`, { cache: "no-store" })
+        .then(async (res) => {
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            throw new Error(data.error ?? "加载题目失败");
+          }
+          if (active) {
+            const response = data as PracticeTopicsResponse;
+            topicsCache.set(part, {
+              data: response,
+              expiresAt: Date.now() + TOPICS_CACHE_TTL_MS,
+            });
+            setTopicsData(response);
+            setLoadError("");
+          }
+        })
+        .catch((err) => {
+          if (active) {
+            setLoadError(
+              err instanceof Error ? err.message : "加载题目失败，请稍后重试",
+            );
+          }
+        })
+        .finally(() => {
+          if (active) setLoadingTopics(false);
+        });
+    }, 0);
     return () => {
       active = false;
+      window.clearTimeout(timer);
     };
-  }, [reloadKey]);
+  }, [part, reloadKey]);
 
   // 加载数据库中的未完成练习草稿（in_progress）
   useEffect(() => {
     let active = true;
-    apiFetch("/api/practice/sessions", { cache: "no-store" })
+    apiFetch(`/api/practice/sessions?part=${part}`, { cache: "no-store" })
       .then(async (res) => {
         const data = await res.json().catch(() => ({}));
         if (!res.ok) return;
@@ -121,9 +151,23 @@ export default function PracticeClient({
     return () => {
       active = false;
     };
-  }, []);
+  }, [part]);
+
+  function switchPart(next: 1 | 2) {
+    if (next === part) return;
+    setPart(next);
+    setSelectedTopicIds([]);
+    setTotalQuestions(0);
+    setTopicsData(null);
+    setLoadError("");
+    setSetupError("");
+    setDraft(null);
+    setDraftError("");
+    setLoadingTopics(true);
+  }
 
   function retryLoadTopics() {
+    topicsCache.delete(part);
     setLoadError("");
     setLoadingTopics(true);
     setReloadKey((value) => value + 1);
@@ -208,7 +252,7 @@ export default function PracticeClient({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          part: 1,
+          part: part === 2 ? 2 : 1,
           target_score: effectiveScore,
           items: nextQueue.map((item) => ({ question_id: item.questionId })),
         }),
@@ -232,32 +276,34 @@ export default function PracticeClient({
         <h1 className="text-2xl font-bold">口语练习</h1>
       </header>
 
-      <div className="flex items-center gap-2" role="tablist" aria-label="题型">
+      <div className="flex items-center gap-2" role="tablist" aria-label="练习题型">
         <button
           type="button"
           role="tab"
-          aria-selected="true"
-          className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white"
+          aria-selected={part === 1}
+          onClick={() => switchPart(1)}
+          disabled={starting}
+          className={`rounded-lg px-4 py-2 text-sm font-medium transition disabled:opacity-60 ${
+            part === 1
+              ? "bg-blue-600 text-white"
+              : "border border-slate-200 bg-white text-slate-600 hover:border-blue-300"
+          }`}
         >
           P1
         </button>
         <button
           type="button"
           role="tab"
-          aria-selected="false"
-          disabled
-          className="cursor-not-allowed rounded-lg border border-slate-200 bg-slate-100 px-4 py-2 text-sm text-slate-400"
+          aria-selected={part === 2}
+          onClick={() => switchPart(2)}
+          disabled={starting}
+          className={`rounded-lg px-4 py-2 text-sm font-medium transition disabled:opacity-60 ${
+            part === 2
+              ? "bg-blue-600 text-white"
+              : "border border-slate-200 bg-white text-slate-600 hover:border-blue-300"
+          }`}
         >
-          P2
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected="false"
-          disabled
-          className="cursor-not-allowed rounded-lg border border-slate-200 bg-slate-100 px-4 py-2 text-sm text-slate-400"
-        >
-          P3
+          P2+P3
         </button>
       </div>
 
@@ -295,9 +341,9 @@ export default function PracticeClient({
 
       <div className="space-y-4">
         {loadingTopics && (
-          <div className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-500">
-            正在加载…
-          </div>
+          <LoadingState
+            label={part === 2 ? "正在加载 P2+P3 题目…" : "正在加载 P1 题目…"}
+          />
         )}
 
         {!loadingTopics && loadError && (
@@ -315,7 +361,7 @@ export default function PracticeClient({
 
         {!loadingTopics && !loadError && topicsData && allTopics.length === 0 && (
           <div className="rounded-lg border border-slate-200 bg-white p-6 text-center text-sm text-slate-500">
-            暂无可用题目
+            {part === 2 ? "P2+P3 合并练习暂无可用题目" : "暂无可用题目"}
           </div>
         )}
 
@@ -503,7 +549,11 @@ export default function PracticeClient({
                   disabled={starting}
                   className="w-full rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60 sm:w-auto"
                 >
-                  {starting ? "正在创建…" : "开始练习"}
+                  {starting ? (
+                    <InlineLoading label="正在创建练习…" />
+                  ) : (
+                    "开始练习"
+                  )}
                 </button>
               </section>
             )}

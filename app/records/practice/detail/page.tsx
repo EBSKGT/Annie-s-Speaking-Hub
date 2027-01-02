@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadingState } from "@/components/loading-state";
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import SessionReview from "@/components/records/session-review";
@@ -38,7 +39,7 @@ function RecordDetail({ id }: { id: string }) {
     };
   }, [id]);
 
-  if (loading) return <p className="text-sm text-slate-500">正在加载…</p>;
+  if (loading) return <LoadingState label="正在加载做题记录…" />;
   if (error) {
     return (
       <div className="space-y-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
@@ -84,7 +85,7 @@ export default function PracticeRecordDetailPage() {
             <div className="flex justify-end">
               <UserMenu />
             </div>
-            <Suspense fallback={<p className="text-sm text-slate-500">正在加载…</p>}>
+            <Suspense fallback={<LoadingState label="正在加载做题记录…" />}>
               <DetailView />
             </Suspense>
           </div>

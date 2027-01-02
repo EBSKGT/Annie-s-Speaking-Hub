@@ -15,46 +15,52 @@
 
 /*
  * 主题配色：通过覆盖 Tailwind 颜色变量实现整站换肤，字体保持不变。
- * 1. blue-pink  奶白淡粉（默认，樱花粉/奶白粉，柔和明亮）
+ * 1. blue-pink  淡蓝淡粉（默认：白/浅蓝白底 + 柔和淡蓝主色 + 樱花淡粉点缀 + 深色文字）
  * 2. red-white  红白黑（雅思配色）
- * 3. blue-white 蓝白黑（原配色）
+ * 3. blue-white 蓝白黑（网站原配色）
  */
 :root,
 html[data-theme="blue-pink"] {
-  --background: #fff8fb;
-  --foreground: #2c1b24;
-  --color-slate-50: #fff8fb;
-  --color-slate-100: #ffeef5;
-  --color-slate-200: #fadfe9;
-  --color-slate-300: #f3cbd9;
-  --color-slate-400: #c9a0b2;
-  --color-slate-500: #8d6e7e;
-  --color-slate-600: #6f5261;
-  --color-slate-700: #553b48;
-  --color-slate-800: #3e2935;
-  --color-slate-900: #2c1b24;
-  --color-blue-50: #fff7fa;
-  --color-blue-100: #ffedf3;
-  --color-blue-200: #fcd9e6;
-  --color-blue-300: #f9bfd8;
-  --color-blue-400: #f9a8d4;
-  --color-blue-500: #f091bd;
-  --color-blue-600: #d878a6;
-  --color-blue-700: #b85b83;
-  --color-blue-800: #8e4563;
-  --color-blue-900: #5f2f44;
-  --color-indigo-50: #fff7fa;
-  --color-indigo-100: #ffe9f2;
-  --color-indigo-200: #fcd5e5;
-  --color-indigo-300: #f9bfd8;
-  --color-indigo-400: #f9a8d4;
-  --color-indigo-500: #f4a0c8;
-  --color-indigo-600: #e58bb5;
-  --color-indigo-700: #c26b94;
-  --color-indigo-800: #964f70;
-  --color-indigo-900: #65334b;
-  --color-pink-500: #f9a8d4;
-  --color-pink-600: #f08fb8;
+  --background: #f8fbff;
+  --foreground: #111827;
+  --color-slate-50: #f8fbff;
+  --color-slate-100: #eef6fd;
+  --color-slate-200: #dbe9f6;
+  --color-slate-300: #c5dced;
+  --color-slate-400: #94a9bd;
+  --color-slate-500: #5f7184;
+  --color-slate-600: #47576a;
+  --color-slate-700: #334155;
+  --color-slate-800: #1e293b;
+  --color-slate-900: #111827;
+  --color-blue-50: #eff7ff;
+  --color-blue-100: #dcefff;
+  --color-blue-200: #bfe3fb;
+  --color-blue-300: #9dd4f6;
+  --color-blue-400: #7ec2ef;
+  --color-blue-500: #63aee2;
+  --color-blue-600: #4f97ce;
+  --color-blue-700: #3f7dae;
+  --color-blue-800: #32648b;
+  --color-blue-900: #264a66;
+  --color-indigo-50: #eff7ff;
+  --color-indigo-100: #dcefff;
+  --color-indigo-200: #bfe3fb;
+  --color-indigo-300: #9dd4f6;
+  --color-indigo-400: #7ec2ef;
+  --color-indigo-500: #63aee2;
+  --color-indigo-600: #4f97ce;
+  --color-indigo-700: #3f7dae;
+  --color-indigo-800: #32648b;
+  --color-indigo-900: #264a66;
+  --color-pink-50: #fff7fb;
+  --color-pink-100: #ffe9f3;
+  --color-pink-200: #fbcfe8;
+  --color-pink-300: #f9b8db;
+  --color-pink-400: #f9a8d4;
+  --color-pink-500: #f48fbf;
+  --color-pink-600: #e07aa8;
+  --color-pink-700: #b95f86;
 }
 
 html[data-theme="red-white"] {
@@ -135,4 +141,61 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans);
+}
+
+html[data-theme="blue-pink"] body {
+  background:
+    radial-gradient(1000px 460px at 100% -8%, rgba(249, 168, 212, 0.16), transparent 62%),
+    radial-gradient(900px 460px at -8% 0%, rgba(191, 227, 251, 0.32), transparent 62%),
+    var(--background);
+  background-attachment: fixed;
+}
+
+html[data-theme="blue-pink"] ::selection {
+  background: #fbcfe8;
+  color: #111827;
+}
+
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    filter: blur(2px);
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: translateY(0);
+  }
+}
+
+@keyframes fade-in-soft {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+main {
+  animation: page-enter 0.22s ease-out both;
+}
+
+.loading-fade {
+  animation: fade-in-soft 0.16s ease-out both;
+}
+
+.btn-spinner {
+  border-color: rgba(255, 255, 255, 0.35) !important;
+  border-top-color: #ffffff !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  main,
+  .loading-fade {
+    animation: none;
+  }
 }

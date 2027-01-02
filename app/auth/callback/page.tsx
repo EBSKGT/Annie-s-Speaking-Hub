@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { LoadingState } from "@/components/loading-state";
 import { BackLink } from "@/components/nav-link";
 import { apiFetch } from "@/lib/api-client";
 
@@ -68,17 +69,19 @@ export default function AuthCallbackPage() {
     <main className="min-h-screen flex items-center justify-center p-8 bg-slate-50 text-slate-900">
       <div className="w-full max-w-sm bg-white p-6 rounded-lg shadow space-y-4 text-center">
         <h1 className="text-xl font-bold">邮箱修改确认</h1>
-        <p
-          className={`text-sm rounded px-3 py-2 ${
-            status === "success"
-              ? "text-green-700 bg-green-50 border border-green-200"
-              : status === "error"
-                ? "text-red-600 bg-red-50 border border-red-200"
-                : "text-slate-600 bg-slate-50 border border-slate-200"
-          }`}
-        >
-          {message}
-        </p>
+        {status === "loading" ? (
+          <LoadingState label={message} />
+        ) : (
+          <p
+            className={`text-sm rounded px-3 py-2 ${
+              status === "success"
+                ? "text-green-700 bg-green-50 border border-green-200"
+                : "text-red-600 bg-red-50 border border-red-200"
+            }`}
+          >
+            {message}
+          </p>
+        )}
         <div className="flex justify-center">
           <BackLink href="/settings" label="返回个人设置" />
         </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadingState } from "@/components/loading-state";
 import Link from "next/link";
 import {
   Suspense,
@@ -315,7 +316,7 @@ function ClassDetail({ id }: { id: string }) {
     }
   }
 
-  if (loading) return <p className="text-sm text-slate-500">正在加载…</p>;
+  if (loading) return <LoadingState label="正在加载班级…" />;
   if (error || !detail) {
     return (
       <div className="space-y-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
@@ -582,7 +583,7 @@ function ClassDetail({ id }: { id: string }) {
               </div>
 
               {topicsLoading && (
-                <p className="text-sm text-slate-500">正在加载题库…</p>
+                <LoadingState label="正在加载题库…" compact />
               )}
               {topicsError && (
                 <div className="flex flex-wrap items-center gap-2 text-sm text-red-600">
@@ -747,7 +748,7 @@ export default function TeacherClassDetailPage() {
       <RequireAuth roles={["teacher", "admin"]}>
         {() => (
           <div className="mx-auto max-w-3xl">
-            <Suspense fallback={<p className="text-sm text-slate-500">正在加载…</p>}>
+            <Suspense fallback={<LoadingState label="正在加载…" />}>
               <DetailView />
             </Suspense>
           </div>

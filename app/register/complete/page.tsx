@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadingState } from "@/components/loading-state";
 import { useEffect } from "react";
 import RegisterCompleteForm from "@/components/auth/register-complete-form";
 import { homePathForRole, useAuth } from "@/lib/auth-client";
@@ -32,7 +33,7 @@ export default function RegisterCompletePage() {
       <h1 className="text-2xl font-bold mb-2">完善注册资料</h1>
       <p className="text-slate-600 mb-6">最后一步：设置你的昵称</p>
       {status === "loading" && (
-        <p className="text-slate-500">正在确认邮箱验证状态…</p>
+        <LoadingState label="正在确认邮箱验证状态…" />
       )}
       {status === "error" && (
         <div className="w-full max-w-sm rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700 space-y-2">

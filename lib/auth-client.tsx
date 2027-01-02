@@ -6,10 +6,12 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 import { apiFetch } from "@/lib/api-client";
+import { LoadingState } from "@/components/loading-state";
 import { withBase } from "@/lib/base-path";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase-client";
 
@@ -57,44 +59,54 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [error, setError] = useState("");
 
+  const loadingRef = useRef<Promise<void> | null>(null);
+
   const loadProfile = useCallback(async () => {
-    if (!isSupabaseConfigured) {
-      setUser(null);
-      setError("缺少 Supabase 构建变量，请联系管理员检查部署配置");
-      setStatus("error");
-      return;
-    }
-    try {
-      const { data: sessionData } = await supabase.auth.getSession();
-      if (!sessionData.session) {
+    // 避免初始加载与 onAuthStateChange 同时触发重复的 /api/auth/me 请求
+    if (loadingRef.current) return loadingRef.current;
+    const task = (async () => {
+      if (!isSupabaseConfigured) {
         setUser(null);
-        setError("");
-        setStatus("unauthenticated");
-        return;
-      }
-      const res = await apiFetch("/api/auth/me");
-      const data = await res.json().catch(() => ({}));
-      if (res.status === 401) {
-        await supabase.auth.signOut().catch(() => {});
-        setUser(null);
-        setError("");
-        setStatus("unauthenticated");
-        return;
-      }
-      if (!res.ok || !data.user) {
-        setError(data.error ?? "账号信息加载失败，请刷新重试");
+        setError("缺少 Supabase 构建变量，请联系管理员检查部署配置");
         setStatus("error");
         return;
       }
-      setUser(data.user as AuthUser);
-      setError("");
-      setStatus("authenticated");
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "账号信息加载失败，请刷新重试",
-      );
-      setStatus("error");
-    }
+      try {
+        const { data: sessionData } = await supabase.auth.getSession();
+        if (!sessionData.session) {
+          setUser(null);
+          setError("");
+          setStatus("unauthenticated");
+          return;
+        }
+        const res = await apiFetch("/api/auth/me");
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401) {
+          await supabase.auth.signOut().catch(() => {});
+          setUser(null);
+          setError("");
+          setStatus("unauthenticated");
+          return;
+        }
+        if (!res.ok || !data.user) {
+          setError(data.error ?? "账号信息加载失败，请刷新重试");
+          setStatus("error");
+          return;
+        }
+        setUser(data.user as AuthUser);
+        setError("");
+        setStatus("authenticated");
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : "账号信息加载失败，请刷新重试",
+        );
+        setStatus("error");
+      }
+    })().finally(() => {
+      loadingRef.current = null;
+    });
+    loadingRef.current = task;
+    return task;
   }, []);
 
   useEffect(() => {
@@ -165,7 +177,7 @@ export function RequireAuth({
   }, [status, user, rolesKey]);
 
   if (status === "loading") {
-    return <p className="text-slate-500">正在确认登录状态…</p>;
+    return <LoadingState label="正在确认登录状态…" />;
   }
   if (status === "error") {
     return (
@@ -182,7 +194,7 @@ export function RequireAuth({
     );
   }
   if (!user || !user.is_approved || !roles.includes(user.role)) {
-    return <p className="text-slate-500">正在跳转…</p>;
+    return <LoadingState label="正在跳转…" />;
   }
   return <>{children(user)}</>;
 }

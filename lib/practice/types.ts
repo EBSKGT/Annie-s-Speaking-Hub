@@ -45,7 +45,8 @@ export type PracticeTopicGroup = {
 };
 
 export type PracticeTopicsResponse = {
-  part: 1;
+  /** P2+P3 合并练习按 2 返回，题目本身带有各自 part（2 或 3） */
+  part: 1 | 2 | 3;
   current_season: Season;
   previous_season: Season;
   groups: PracticeTopicGroup[];
@@ -115,7 +116,7 @@ export type PracticeAnswerDetail = {
 export type PracticeSessionInfo = {
   id: string;
   status: PracticeSessionStatus;
-  part: 1;
+  part: 1 | 2 | 3;
   mode: "free" | "assignment";
   assignment_id: string | null;
   assignment_title: string | null;

@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadingState } from "@/components/loading-state";
 import Link from "next/link";
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -88,7 +89,7 @@ function HomeworkList({ homePath }: { homePath: string }) {
         </Link>
       )}
 
-      {loading && <p className="text-sm text-slate-500">正在加载…</p>}
+      {loading && <LoadingState label="正在加载作业记录…" />}
       {!loading && error && (
         <p className="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
           {error}
@@ -152,7 +153,7 @@ export default function HomeworkRecordsPage() {
     <main className="min-h-screen bg-slate-50 p-4 text-slate-900 sm:p-8">
       <RequireAuth roles={["student", "teacher", "admin"]}>
         {(user) => (
-          <Suspense fallback={<p className="text-sm text-slate-500">正在加载…</p>}>
+          <Suspense fallback={<LoadingState label="正在加载作业记录…" />}>
             <HomeworkList homePath={homePathForRole(user.role)} />
           </Suspense>
         )}

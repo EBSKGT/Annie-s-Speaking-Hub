@@ -53,16 +53,20 @@ type TopicQuestionDbRow = {
 };
 
 /**
- * 学生 P1 练习只读取 topics / questions：
+ * 学生练习只读取 topics / questions：
+ * - P1：parts=[1]；P2+P3 合并练习：parts=[2,3]
  * - 当季新题：topics.year/quarter = current_season
  * - 上季老题：topics.year/quarter = previous_season
  * - 其他历史季度不返回
  * - 不查询 corpus_items / handouts
  */
-export async function loadPracticeTopics(): Promise<PracticeTopicsResponse> {
+export async function loadPracticeTopics(
+  parts: number[] = [1],
+): Promise<PracticeTopicsResponse> {
   const current = await getCurrentSeason();
   const previous = previousSeason(current);
   const db = await getDb();
+  const responsePart = parts.includes(2) || parts.includes(3) ? 2 : 1;
 
   const rows = await db<TopicQuestionDbRow[]>`
     SELECT t.id AS topic_id,
@@ -77,7 +81,7 @@ export async function loadPracticeTopics(): Promise<PracticeTopicsResponse> {
       ON q.topic_id = t.id
      AND q.question_text IS NOT NULL
      AND btrim(q.question_text) <> ''
-    WHERE t.part = 1
+    WHERE t.part = ANY(${parts}::int[])
       AND (
         (t.year = ${current.year} AND t.quarter = ${current.quarter})
         OR (t.year = ${previous.year} AND t.quarter = ${previous.quarter})
@@ -99,7 +103,7 @@ export async function loadPracticeTopics(): Promise<PracticeTopicsResponse> {
         topic = {
           id: row.topic_id,
           title: row.topic_title,
-          part: 1,
+          part: row.topic_part === 2 ? 2 : row.topic_part === 3 ? 3 : 1,
           year: row.topic_year,
           quarter: row.topic_quarter,
           questions: [],
@@ -120,7 +124,7 @@ export async function loadPracticeTopics(): Promise<PracticeTopicsResponse> {
   ];
 
   return {
-    part: 1,
+    part: responsePart,
     current_season: current,
     previous_season: previous,
     groups,

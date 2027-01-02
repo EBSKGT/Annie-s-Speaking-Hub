@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadingState } from "@/components/loading-state";
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import UserMenu from "@/components/user-menu";
@@ -58,7 +59,7 @@ function MaterialDetailLoader({ id }: { id: string }) {
         </div>
       )}
       {!error && !material && (
-        <p className="text-slate-500">正在加载材料详情…</p>
+        <LoadingState label="正在加载材料详情…" />
       )}
       {material && (
         <MaterialWorkbench material={material} initialChildren={children} />
@@ -90,7 +91,7 @@ export default function TeacherMaterialDetailPage() {
     <main className="min-h-screen p-8 bg-slate-50 text-slate-900">
       <RequireAuth roles={["teacher", "admin"]}>
         {() => (
-          <Suspense fallback={<p className="text-slate-500">正在加载材料详情…</p>}>
+          <Suspense fallback={<LoadingState label="正在加载材料详情…" />}>
             <MaterialDetailView />
           </Suspense>
         )}

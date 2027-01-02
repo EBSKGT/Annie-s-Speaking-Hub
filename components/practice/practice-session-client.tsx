@@ -6,6 +6,7 @@ import SessionReview from "@/components/records/session-review";
 import { BackLink, ForwardLink } from "@/components/nav-link";
 import { apiFetch, errorMessage } from "@/lib/api-client";
 import { convertAudioBlobToWav } from "@/lib/audio/wav";
+import { InlineLoading, Spinner } from "@/components/loading-state";
 import RecordingPanel from "./recording-panel";
 import ScoreFeedbackPanel from "./score-feedback-panel";
 import { releaseMicrophone } from "@/lib/practice/microphone";
@@ -581,12 +582,9 @@ export default function PracticeSessionClient({
   const navDisabled = recordingActive || busy !== "";
   const playDisabled =
     playState === "playing" || playState === "unsupported" || navDisabled;
-  const scoreButtonLabel =
-    busy === "score"
-      ? "AI 评分中…"
-      : currentAnswer.score
-        ? "重新评分"
-        : "生成 AI 评分与提升稿";
+  const scoreButtonLabel = currentAnswer.score
+    ? "重新评分"
+    : "生成 AI 评分与提升稿";
 
   return (
     <div className="space-y-4">
@@ -661,7 +659,11 @@ export default function PracticeSessionClient({
                 disabled={busy === "exit"}
                 className="rounded bg-slate-900 px-3 py-1.5 text-sm text-white hover:bg-slate-800 disabled:opacity-60"
               >
-                {busy === "exit" ? "保存中…" : "保存草稿并退出"}
+                {busy === "exit" ? (
+                  <InlineLoading label="正在保存…" />
+                ) : (
+                  "保存草稿并退出"
+                )}
               </button>
             </div>
           </div>
@@ -738,7 +740,10 @@ export default function PracticeSessionClient({
         ) : (
           <>
             {busy === "transcribe" && (
-              <p className="text-sm text-blue-700">正在转写口语稿，请稍候…</p>
+              <p className="loading-fade inline-flex items-center gap-2 text-sm text-blue-700">
+                <Spinner size="sm" />
+                正在转写口语稿，请稍候…
+              </p>
             )}
             {transcriptError && (
               <p className="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
@@ -772,7 +777,11 @@ export default function PracticeSessionClient({
                     disabled={navDisabled || !transcriptDraft.trim().length}
                     className="rounded bg-blue-600 px-3 py-1.5 text-sm text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    {busy === "confirm" ? "确认中…" : "确认口语稿"}
+                    {busy === "confirm" ? (
+                      <InlineLoading label="正在确认…" />
+                    ) : (
+                      "确认口语稿"
+                    )}
                   </button>
                   <button
                     type="button"
@@ -786,7 +795,14 @@ export default function PracticeSessionClient({
                     disabled={navDisabled}
                     className="rounded border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    {busy === "save-transcript" ? "保存中…" : "保存草稿"}
+                    {busy === "save-transcript" ? (
+                      <span className="inline-flex items-center gap-1.5">
+                        <Spinner size="sm" />
+                        正在保存…
+                      </span>
+                    ) : (
+                      "保存草稿"
+                    )}
                   </button>
                 </>
               ) : (
@@ -805,7 +821,14 @@ export default function PracticeSessionClient({
                 disabled={navDisabled}
                 className="rounded border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {busy === "transcribe" ? "转写中…" : "重新转写"}
+                {busy === "transcribe" ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <Spinner size="sm" />
+                    正在转写…
+                  </span>
+                ) : (
+                  "重新转写"
+                )}
               </button>
             </div>
           </>
@@ -829,7 +852,11 @@ export default function PracticeSessionClient({
           }
           className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {scoreButtonLabel}
+          {busy === "score" ? (
+            <InlineLoading label="正在评分…" />
+          ) : (
+            scoreButtonLabel
+          )}
         </button>
         {!currentAnswer.transcript_confirmed && (
           <span className="text-xs text-slate-400">
@@ -859,13 +886,17 @@ export default function PracticeSessionClient({
           disabled={navDisabled}
           className="rounded-lg bg-slate-900 px-5 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {busy === "complete"
-            ? "正在提交…"
-            : currentIndex >= answers.length - 1
-              ? isAssignment
-                ? "提交作业"
-                : "完成练习"
-              : "下一题"}
+          {busy === "complete" ? (
+            <InlineLoading label="正在提交…" />
+          ) : currentIndex >= answers.length - 1 ? (
+            isAssignment ? (
+              "提交作业"
+            ) : (
+              "完成练习"
+            )
+          ) : (
+            "下一题"
+          )}
         </button>
       </div>
     </div>

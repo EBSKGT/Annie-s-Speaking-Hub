@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadingState } from "@/components/loading-state";
 import { useEffect, useState } from "react";
 import UserMenu from "@/components/user-menu";
 import { BackLink } from "@/components/nav-link";
@@ -93,7 +94,7 @@ function MaterialsHome() {
         </div>
       )}
       {!error && materials === null && (
-        <p className="text-slate-500">正在加载材料列表…</p>
+        <LoadingState label="正在加载材料列表…" />
       )}
       {materials !== null && (
         <MaterialsManager

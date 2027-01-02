@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadingState } from "@/components/loading-state";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import UserMenu from "@/components/user-menu";
@@ -70,7 +71,7 @@ function RecordsList({ homePath }: { homePath: string }) {
         <UserMenu />
       </div>
 
-      {loading && <p className="text-sm text-slate-500">正在加载…</p>}
+      {loading && <LoadingState label="正在加载做题记录…" />}
       {!loading && error && (
         <div className="space-y-2 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
           <p>{error}</p>

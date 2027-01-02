@@ -24,31 +24,43 @@ export default function StudentPage() {
               <UserMenu />
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid gap-4 sm:grid-cols-2">
               <Link
-                href="/student/practice"
+                href="/student/practice?part=1"
                 className="block rounded-xl border border-blue-200 bg-white p-5 shadow-sm transition hover:border-blue-400 hover:shadow"
               >
-                <div className="text-lg font-semibold text-slate-900">练习</div>
+                <div className="text-lg font-semibold text-slate-900">P1</div>
+                <div className="mt-1 text-sm text-slate-500">Part 1 自由练习</div>
                 <div className="mt-4 flex justify-end">
                   <EnterChevron />
                 </div>
               </Link>
+              <Link
+                href="/student/practice?part=2"
+                className="block rounded-xl border border-pink-200 bg-white p-5 shadow-sm transition hover:border-pink-400 hover:shadow"
+              >
+                <div className="text-lg font-semibold text-slate-900">P2+P3</div>
+                <div className="mt-1 text-sm text-slate-500">Part 2 + Part 3 连贯练习</div>
+                <div className="mt-4 flex justify-end">
+                  <EnterChevron />
+                </div>
+              </Link>
+            </div>
 
+            <div className="flex flex-wrap gap-3">
               <button
                 type="button"
                 disabled
-                className="block cursor-not-allowed rounded-xl border border-slate-200 bg-slate-100 p-5 text-left opacity-70"
+                className="cursor-not-allowed rounded-lg border border-slate-200 bg-slate-100 px-4 py-2 text-sm text-slate-400"
               >
-                <span className="text-lg font-semibold text-slate-500">考试</span>
+                考试（暂未开放）
               </button>
-
               <button
                 type="button"
                 disabled
-                className="block cursor-not-allowed rounded-xl border border-slate-200 bg-slate-100 p-5 text-left opacity-70"
+                className="cursor-not-allowed rounded-lg border border-slate-200 bg-slate-100 px-4 py-2 text-sm text-slate-400"
               >
-                <span className="text-lg font-semibold text-slate-500">学习</span>
+                学习（暂未开放）
               </button>
             </div>
 

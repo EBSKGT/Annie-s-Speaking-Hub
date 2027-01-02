@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadingState } from "@/components/loading-state";
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -131,7 +132,7 @@ function TeacherClasses() {
         </button>
       </form>
 
-      {loading && <p className="text-sm text-slate-500">正在加载…</p>}
+      {loading && <LoadingState label="正在加载班级列表…" />}
       {!loading && error && (
         <div className="space-y-2 rounded border border-red-200 bg-red-50 p-3 text-sm text-red-700">
           <p>{error}</p>

@@ -109,7 +109,7 @@ function mapSession(row: SessionSelectRow): PracticeSessionInfo {
   return {
     id: row.id,
     status: row.status,
-    part: 1,
+    part: row.part === 2 ? 2 : row.part === 3 ? 3 : 1,
     mode: row.mode === "assignment" ? "assignment" : "free",
     assignment_id: row.assignment_id ?? null,
     assignment_title: row.assignment_title ?? null,
@@ -161,13 +161,17 @@ async function withAudioUrl(row: AnswerRow): Promise<PracticeAnswerDetail> {
   };
 }
 
-/** 创建进行中的自由练习 P1 场次（草稿），同时把该用户旧的自由练习草稿标记为已放弃 */
+/** 创建进行中的自由练习场次（草稿）：part=1 为 P1，part=2/3 统一按 P2+P3 合并场次存储；同时放弃同类型旧草稿 */
 export async function createPracticeSession(input: {
   studentId: number;
   targetScore: TargetScore;
   questionIds: string[];
+  part?: 1 | 2 | 3;
 }): Promise<{ sessionId: string }> {
   const { studentId, targetScore, questionIds } = input;
+  const requestedPart = input.part === 2 || input.part === 3 ? 2 : 1;
+  const allowedParts = requestedPart === 1 ? [1] : [2, 3];
+  const partLabel = requestedPart === 1 ? "P1" : "P2+P3";
   if (questionIds.length === 0 || questionIds.length > 100) {
     throw new PracticeSessionError("练习题目数量不正确");
   }
@@ -185,7 +189,7 @@ export async function createPracticeSession(input: {
       FROM questions q
       JOIN topics t ON t.id = q.topic_id
       WHERE q.id = ANY(${questionIds}::uuid[])
-        AND t.part = 1
+        AND t.part = ANY(${allowedParts}::int[])
         AND q.question_text IS NOT NULL
         AND btrim(q.question_text) <> ''
     `;
@@ -193,14 +197,14 @@ export async function createPracticeSession(input: {
       questionRows.map((row) => [row.id, row.question_text]),
     );
     if (questionMap.size !== questionIds.length) {
-      throw new PracticeSessionError("存在无效或不属于 P1 的题目");
+      throw new PracticeSessionError(`存在无效或不属于 ${partLabel} 的题目`);
     }
 
     await tx`
       UPDATE practice_sessions
       SET status = 'abandoned', last_activity_at = now(), updated_at = now()
       WHERE student_id = ${studentId}
-        AND part = 1
+        AND part = ${requestedPart}
         AND mode = 'free'
         AND status = 'in_progress'
     `;
@@ -211,9 +215,12 @@ export async function createPracticeSession(input: {
         selected_question_ids, target_score, last_activity_at, extra
       )
       VALUES (
-        ${studentId}, 1, 'free', 'in_progress', ${questionIds.length},
+        ${studentId}, ${requestedPart}, 'free', 'in_progress', ${questionIds.length},
         ${questionIds}::uuid[], ${targetScore}, now(),
-        ${tx.json({ source: "practice_p1_session", current_index: 0 })}
+        ${tx.json({
+          source: requestedPart === 1 ? "practice_p1_session" : "practice_p2p3_session",
+          current_index: 0,
+        })}
       )
       RETURNING id
     `;
@@ -447,7 +454,9 @@ export async function getPracticeSessionDetailForStudent(
 
 export async function getLatestDraftSummary(
   userId: number,
+  part: 1 | 2 | 3 = 1,
 ): Promise<PracticeDraftSummary | null> {
+  const draftPart = part === 2 || part === 3 ? 2 : 1;
   const db = await getDb();
   const rows = await db<
     {
@@ -469,7 +478,7 @@ export async function getLatestDraftSummary(
            s.last_activity_at, s.extra
     FROM practice_sessions s
     WHERE s.student_id = ${userId}
-      AND s.part = 1
+      AND s.part = ${draftPart}
       AND s.mode = 'free'
       AND s.status = 'in_progress'
     ORDER BY s.last_activity_at DESC

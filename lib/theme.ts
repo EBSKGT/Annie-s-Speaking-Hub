@@ -4,8 +4,8 @@ export const THEME_PENDING_KEY = "annie-speaking-hub-theme-pending-sync";
 export const THEMES = [
   {
     id: "blue-pink",
-    label: "奶白淡粉",
-    colors: ["#fff1f5", "#ffe4ec", "#fbcfe8", "#f9a8d4"],
+    label: "淡蓝淡粉",
+    colors: ["#f7fbff", "#bfe3fb", "#f9a8d4", "#111827"],
   },
   {
     id: "red-white",
@@ -24,7 +24,7 @@ export type ThemeId = (typeof THEMES)[number]["id"];
 export const DEFAULT_THEME: ThemeId = "blue-pink";
 
 export function normalizeTheme(value: unknown): ThemeId {
-  return value === "red-white" || value === "blue-white"
+  return value === "red-white" || value === "blue-white" || value === "blue-pink"
     ? value
     : DEFAULT_THEME;
 }

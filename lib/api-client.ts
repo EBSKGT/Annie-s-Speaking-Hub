@@ -92,6 +92,9 @@ const ROUTES: RouteDef[] = [
   { method: "POST", pattern: /^\/api\/submissions\/([^/]+)\/review$/, fn: "classes", action: "submission_review", keys: ["id"] },
 ];
 
+// 仅合并“正在进行中”的相同 GET 请求，完成后立即清除，不缓存过期数据
+const inflightGetRequests = new Map<string, Promise<Response>>();
+
 function jsonError(status: number, message: string, code?: string): Response {
   return new Response(JSON.stringify(code ? { error: message, code } : { error: message }), {
     status,
@@ -199,26 +202,76 @@ export async function apiFetch(
   }
 
   const endpoint = `${SUPABASE_URL.replace(/\/+$/, "")}/functions/v1/${route.fn}`;
+  const longRunning = new Set([
+    "practice-transcribe",
+    "practice-score",
+    "materials-parse",
+    "materials-publish",
+  ]);
+  const timeoutMs = longRunning.has(route.fn) ? 120_000 : 25_000;
+
+  const runFetch = async (): Promise<Response> => {
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+    const onExternalAbort = () => controller.abort();
+    if (init.signal) {
+      if (init.signal.aborted) controller.abort();
+      else init.signal.addEventListener("abort", onExternalAbort, { once: true });
+    }
+    try {
+      return await fetch(endpoint, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          action: route.action,
+          params,
+          query,
+          body,
+        }),
+        cache: "no-store",
+        signal: controller.signal,
+      });
+    } catch (err) {
+      if (timedOut) {
+        return jsonError(
+          504,
+          `请求超时（${Math.round(timeoutMs / 1000)} 秒）：Edge Function「${route.fn}」没有返回结果。请稍后重试，或检查 Supabase 项目与网络状态。`,
+          "timeout",
+        );
+      }
+      if (init.signal?.aborted) {
+        return jsonError(499, "请求已取消", "aborted");
+      }
+      const reason = err instanceof Error ? err.message : String(err);
+      return jsonError(
+        503,
+        `请求 Edge Function「${route.fn}」失败：${reason}（地址：${endpoint}）。请检查网络、Supabase 项目是否正常、函数是否已部署及 CORS 配置。`,
+        "network_error",
+      );
+    } finally {
+      clearTimeout(timer);
+      init.signal?.removeEventListener("abort", onExternalAbort);
+    }
+  };
+
   let res: Response;
-  try {
-    res = await fetch(endpoint, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        action: route.action,
-        params,
-        query,
-        body,
-      }),
-      cache: "no-store",
-    });
-  } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
-    return jsonError(
-      503,
-      `请求 Edge Function「${route.fn}」失败：${reason}（地址：${endpoint}）。请检查网络、Supabase 项目是否正常、函数是否已部署及 CORS 配置。`,
-      "network_error",
-    );
+  if (method === "GET") {
+    // 合并并发中的相同 GET 请求，避免页面重复挂载/重复点击触发多次网络请求
+    const key = `${route.fn}:${route.action}:${url.pathname}${url.search}:${accessToken.slice(-12)}`;
+    let pending = inflightGetRequests.get(key);
+    if (!pending) {
+      pending = runFetch().finally(() => {
+        inflightGetRequests.delete(key);
+      });
+      inflightGetRequests.set(key, pending);
+    }
+    res = (await pending).clone();
+  } else {
+    res = await runFetch();
   }
 
   if (res.ok) return res;

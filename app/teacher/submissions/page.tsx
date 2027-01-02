@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadingState } from "@/components/loading-state";
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import SessionReview from "@/components/records/session-review";
@@ -130,7 +131,7 @@ function AssignmentSubmissions({ id }: { id: string }) {
     }
   }
 
-  if (loading) return <p className="text-sm text-slate-500">正在加载…</p>;
+  if (loading) return <LoadingState label="正在加载提交…" />;
   if (error || !data) {
     return (
       <div className="space-y-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
@@ -295,7 +296,7 @@ function AssignmentSubmissions({ id }: { id: string }) {
 
       {selectedId && (
         <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
-          {subLoading && <p className="text-sm text-slate-500">正在加载提交…</p>}
+          {subLoading && <LoadingState label="正在加载提交…" compact />}
           {subError && (
             <p className="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
               {subError}
@@ -411,7 +412,7 @@ export default function TeacherSubmissionsPage() {
       <RequireAuth roles={["teacher", "admin"]}>
         {() => (
           <div className="mx-auto max-w-3xl">
-            <Suspense fallback={<p className="text-sm text-slate-500">正在加载…</p>}>
+            <Suspense fallback={<LoadingState label="正在加载提交…" />}>
               <SubmissionsView />
             </Suspense>
           </div>

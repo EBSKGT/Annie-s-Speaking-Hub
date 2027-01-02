@@ -51,12 +51,18 @@ const handlers: Record<string, Handler> = {
     await ctx.authorize(["student", "teacher", "admin"]);
 
     const partRaw: string | undefined = payload.query.part;
-    if (partRaw !== undefined && partRaw !== "1") {
-      return fail("当前仅开放 P1 练习", 400);
+    const parts =
+      partRaw === undefined || partRaw === "1"
+        ? [1]
+        : ["2", "3", "2,3", "p2p3"].includes(partRaw)
+          ? [2, 3]
+          : null;
+    if (!parts) {
+      return fail("仅支持 P1 或 P2+P3 练习", 400);
     }
 
     try {
-      const data = await loadPracticeTopics();
+      const data = await loadPracticeTopics(parts);
       return json(data);
     } catch (err) {
       if (isDbNotConfiguredError(err)) {
@@ -89,12 +95,14 @@ const handlers: Record<string, Handler> = {
     }
   },
 
-  /** 查询当前用户最近的未完成 P1 练习草稿 */
-  session_latest: async (_payload, ctx) => {
+  /** 查询当前用户最近的未完成自由练习草稿（part=1 为 P1，part=2/3 为 P2+P3 合并） */
+  session_latest: async (payload, ctx) => {
     const user = await ctx.authorize(["student", "teacher", "admin"]);
+    const partRaw = payload.query.part;
+    const part: 1 | 2 | 3 = partRaw === "2" || partRaw === "3" ? 2 : 1;
 
     try {
-      const draft = await getLatestDraftSummary(user.id);
+      const draft = await getLatestDraftSummary(user.id, part);
       return json({ draft });
     } catch (err) {
       return handlePracticeApiError(err, "practice sessions GET");
@@ -106,8 +114,8 @@ const handlers: Record<string, Handler> = {
     const user = await ctx.authorize(["student", "teacher", "admin"]);
     const body = payload.body;
 
-    if (body.part !== 1) {
-      return fail("当前仅开放 P1 练习", 400);
+    if (body.part !== 1 && body.part !== 2 && body.part !== 3) {
+      return fail("仅支持 P1 或 P2+P3 练习", 400);
     }
     const targetScoreRaw = body.target_score;
     if (!isTargetScore(targetScoreRaw)) {
@@ -139,6 +147,7 @@ const handlers: Record<string, Handler> = {
         studentId: user.id,
         targetScore: targetScoreRaw,
         questionIds,
+        part: body.part === 1 ? 1 : 2,
       });
       return json(
         {

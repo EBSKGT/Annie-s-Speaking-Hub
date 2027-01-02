@@ -6,6 +6,7 @@ import PracticeSessionClient from "@/components/practice/practice-session-client
 import UserMenu from "@/components/user-menu";
 import { BackLink } from "@/components/nav-link";
 import { apiFetch } from "@/lib/api-client";
+import { LoadingState } from "@/components/loading-state";
 import { RequireAuth, type AuthUser } from "@/lib/auth-client";
 import type { PracticeSessionDetail } from "@/lib/practice/types";
 
@@ -61,7 +62,7 @@ function SessionLoader({ id, user }: { id: string; user: AuthUser }) {
   }
 
   if (!detail) {
-    return <p className="text-slate-500">正在加载…</p>;
+    return <LoadingState label="正在加载练习…" />;
   }
 
   return (
@@ -97,7 +98,7 @@ export default function PracticeSessionPage() {
         <div className="flex justify-end">
           <UserMenu />
         </div>
-        <Suspense fallback={<p className="text-slate-500">正在加载…</p>}>
+        <Suspense fallback={<LoadingState label="正在加载练习…" />}>
           <SessionView />
         </Suspense>
       </div>

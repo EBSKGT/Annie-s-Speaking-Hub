@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadingState } from "@/components/loading-state";
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import UserMenu from "@/components/user-menu";
@@ -135,7 +136,7 @@ function StudentClasses() {
         )}
       </form>
 
-      {loading && <p className="text-sm text-slate-500">正在加载…</p>}
+      {loading && <LoadingState label="正在加载班级…" />}
       {!loading && loadError && (
         <p className="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
           {loadError}
