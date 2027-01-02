@@ -1,3 +1,6 @@
+// @ts-ignore npm:ws 在 Supabase Edge Runtime 中提供可自定义握手 Header 的 WebSocket 客户端
+import NodeWebSocket from "npm:ws@8.18.0";
+
 export type SttConfig = {
   provider: string;
   apiKey: string;
@@ -146,10 +149,13 @@ const decoder = new TextDecoder();
 function buildFullClientRequest(payloadObj: unknown): Uint8Array {
   const payload = encoder.encode(JSON.stringify(payloadObj));
   const frame = new Uint8Array(8 + payload.length);
-  frame[0] = 0x11; // protocol version=1, header size=1(4 bytes)
-  frame[1] = 0x10; // message type=full client request(1), flags=0
-  frame[2] = 0x10; // serialization=JSON(1), compression=none(0)
-  frame[3] = 0x00;
+  // Byte0: protocol version = 0b0001 (1), header size = 0b0001 (1 * 4 = 4 bytes)
+  frame[0] = 0x11;
+  // Byte1: message type = 0b0001 (full client request), flags = 0b0000 (no sequence)
+  frame[1] = 0x10;
+  // Byte2: serialization = 0b0001 (JSON), compression = 0b0000 (none)
+  frame[2] = 0x10;
+  frame[3] = 0x00; // reserved
   new DataView(frame.buffer).setUint32(4, payload.length, false);
   frame.set(payload, 8);
   return frame;
@@ -157,9 +163,12 @@ function buildFullClientRequest(payloadObj: unknown): Uint8Array {
 
 function buildAudioRequest(chunk: Uint8Array, isLast: boolean): Uint8Array {
   const frame = new Uint8Array(8 + chunk.length);
+  // Byte0: protocol version = 1, header size = 1 (4 bytes)
   frame[0] = 0x11;
-  frame[1] = isLast ? 0x22 : 0x20; // audio only(2), flags=2(last)/0
-  frame[2] = 0x00; // raw bytes, no compression
+  // Byte1: message type = 0b0010 (audio only), flags = 0b0010 (last) / 0b0000
+  frame[1] = isLast ? 0x22 : 0x20;
+  // Byte2: raw audio bytes, no compression
+  frame[2] = 0x00;
   frame[3] = 0x00;
   new DataView(frame.buffer).setUint32(4, chunk.length, false);
   frame.set(chunk, 8);
@@ -308,10 +317,36 @@ function errorHintForCode(code: number | undefined): string {
 }
 
 function volcCloseHint(code: number, reason: string): string {
-  const base = `无法连接火山引擎语音识别（WebSocket 握手失败${
+  const base = `无法连接火山引擎语音识别（WebSocket 已关闭${
     code ? `，code ${code}` : ""
   }${reason ? `，${reason}` : ""}）`;
   return `${base}。请检查 VOLCENGINE_API_KEY 是否正确、已开通对应语音识别服务，以及资源 ID 是否有权限`;
+}
+
+function wsChunkToArrayBuffer(data: unknown): ArrayBuffer {
+  if (data instanceof ArrayBuffer) return data;
+  if (ArrayBuffer.isView(data)) {
+    const view = data as ArrayBufferView;
+    return view.buffer.slice(
+      view.byteOffset,
+      view.byteOffset + view.byteLength,
+    ) as ArrayBuffer;
+  }
+  if (Array.isArray(data)) {
+    const parts = data.map((item) => new Uint8Array(wsChunkToArrayBuffer(item)));
+    const total = parts.reduce((sum, part) => sum + part.length, 0);
+    const merged = new Uint8Array(total);
+    let offset = 0;
+    for (const part of parts) {
+      merged.set(part, offset);
+      offset += part.length;
+    }
+    return merged.buffer;
+  }
+  if (typeof data === "string") {
+    return encoder.encode(data).buffer as ArrayBuffer;
+  }
+  throw new SttRequestError("火山引擎返回了未知类型的数据帧");
 }
 
 async function transcribeWithVolcengine(
@@ -322,13 +357,14 @@ async function transcribeWithVolcengine(
   const audioConfig = detectAudioConfig(bytes, input.mime);
   const requestId = crypto.randomUUID();
   const connectId = crypto.randomUUID();
-  const headers = new Headers({
+  // 仅使用新版控制台 X-Api-Key 鉴权，不混用旧版 X-Api-App-Key / X-Api-Access-Key
+  const headersRecord: Record<string, string> = {
     "X-Api-Key": config.apiKey,
     "X-Api-Resource-Id": config.resourceId,
     "X-Api-Request-Id": requestId,
     "X-Api-Sequence": "-1",
     "X-Api-Connect-Id": connectId,
-  });
+  };
 
   const clientConfig = {
     user: {
@@ -357,16 +393,17 @@ async function transcribeWithVolcengine(
   );
   const timeoutMs = Math.min(150000, Math.max(30000, audioDurationMs + 45000));
 
-  type WebSocketCtor = new (
-    url: string,
-    options?: { headers?: Headers },
-  ) => WebSocket;
-  const WebSocketClient = WebSocket as unknown as WebSocketCtor;
-
+  // Supabase Edge Runtime 的原生 WebSocket 构造函数不支持 { headers } 选项，
+  // 会导致 "Invalid protocol value"；这里使用 npm:ws 客户端以正确携带新版控制台握手 Header。
   return await new Promise<string>((resolve, reject) => {
     let settled = false;
     let latestText = "";
-    let ws: WebSocket;
+    let ws: {
+      on: (event: string, listener: (...args: never[]) => void) => void;
+      send: (data: Uint8Array) => void;
+      close: () => void;
+      readyState?: number;
+    } | null = null;
     let sendLoopStarted = false;
 
     const finish = (err: unknown, text?: string) => {
@@ -374,7 +411,7 @@ async function transcribeWithVolcengine(
       settled = true;
       clearTimeout(timer);
       try {
-        ws.close();
+        ws?.close();
       } catch {
         // ignore
       }
@@ -390,73 +427,113 @@ async function transcribeWithVolcengine(
       );
     }, timeoutMs);
 
+    let socket: unknown;
     try {
-      ws = new WebSocketClient(config.endpoint, { headers });
+      socket = new (NodeWebSocket as unknown as new (
+        url: string,
+        options: {
+          headers: Record<string, string>;
+          handshakeTimeout: number;
+        },
+      ) => unknown)(config.endpoint, {
+        headers: headersRecord,
+        handshakeTimeout: 15000,
+      });
     } catch (err) {
       clearTimeout(timer);
       reject(
         new SttRequestError(
           `创建火山引擎语音识别连接失败：${
-            err instanceof Error ? err.message : "当前运行时可能不支持 WebSocket 自定义请求头"
+            err instanceof Error ? err.message : "未知错误"
           }`,
         ),
       );
       return;
     }
-
-    ws.binaryType = "arraybuffer";
-
-    ws.onopen = async () => {
-      if (settled) return;
-      try {
-        ws.send(buildFullClientRequest(clientConfig));
-        if (sendLoopStarted) return;
-        sendLoopStarted = true;
-
-        const CHUNK_BYTES = 6400; // ~200ms of 16kHz 16bit mono PCM
-        const PACKET_DELAY_MS = 60;
-        for (let offset = 0; offset < bytes.length; offset += CHUNK_BYTES) {
-          if (settled || ws.readyState !== 1) return;
-          const end = Math.min(bytes.length, offset + CHUNK_BYTES);
-          const isLast = end >= bytes.length;
-          ws.send(buildAudioRequest(bytes.slice(offset, end), isLast));
-          if (!isLast) {
-            await new Promise((r) => setTimeout(r, PACKET_DELAY_MS));
-          }
-        }
-      } catch (err) {
-        finish(
-          new SttRequestError(
-            `向火山引擎发送音频失败：${
-              err instanceof Error ? err.message : "未知错误"
-            }`,
-          ),
-        );
-      }
+    ws = socket as {
+      on: (event: string, listener: (...args: never[]) => void) => void;
+      send: (data: Uint8Array) => void;
+      close: () => void;
+      readyState?: number;
     };
 
-    ws.onmessage = async (event: MessageEvent) => {
+    ws.on("unexpected-response", (...args: never[]) => {
+      const res = args[1] as {
+        statusCode?: number;
+        statusMessage?: string;
+        on: (event: string, listener: (chunk?: unknown) => void) => void;
+      };
+      let body = "";
+      res?.on("data", (chunk?: unknown) => {
+        body += String(chunk ?? "");
+      });
+      res?.on("end", () => {
+        const status = res?.statusCode ?? 0;
+        const detail = body.replace(/\s+/g, " ").trim().slice(0, 300);
+        finish(
+          new SttRequestError(
+            `火山引擎 WebSocket 握手被拒绝（HTTP ${status}${
+              res?.statusMessage ? ` ${res.statusMessage}` : ""
+            }${detail ? `）：${detail}` : "）"}。请检查 VOLCENGINE_API_KEY 是否有效、已开通对应语音识别服务，以及资源 ID（${config.resourceId}）是否有权限`,
+          ),
+        );
+      });
+    });
+
+    ws.on("open", () => {
+      if (settled) return;
+      void (async () => {
+        try {
+          ws?.send(buildFullClientRequest(clientConfig));
+          if (sendLoopStarted) return;
+          sendLoopStarted = true;
+
+          const CHUNK_BYTES = 6400; // ~200ms of 16kHz 16bit mono PCM
+          const PACKET_DELAY_MS = 60;
+          for (let offset = 0; offset < bytes.length; offset += CHUNK_BYTES) {
+            if (settled || ws?.readyState !== 1) return;
+            const end = Math.min(bytes.length, offset + CHUNK_BYTES);
+            const isLast = end >= bytes.length;
+            ws?.send(buildAudioRequest(bytes.slice(offset, end), isLast));
+            if (!isLast) {
+              await new Promise((r) => setTimeout(r, PACKET_DELAY_MS));
+            }
+          }
+        } catch (err) {
+          finish(
+            new SttRequestError(
+              `向火山引擎发送音频失败：${
+                err instanceof Error ? err.message : "未知错误"
+              }`,
+            ),
+          );
+        }
+      })();
+    });
+
+    const handleIncoming = async (data: unknown, isBinary?: boolean) => {
       if (settled) return;
       try {
-        let buffer: ArrayBuffer;
-        if (event.data instanceof ArrayBuffer) {
-          buffer = event.data;
-        } else if (event.data instanceof Blob) {
-          buffer = await event.data.arrayBuffer();
-        } else if (ArrayBuffer.isView(event.data)) {
-          const view = event.data as ArrayBufferView;
-          buffer = view.buffer.slice(
-            view.byteOffset,
-            view.byteOffset + view.byteLength,
-          ) as ArrayBuffer;
-        } else if (typeof event.data === "string") {
-          // 极少数代理可能返回文本帧
-          const parsed = JSON.parse(event.data);
+        if (typeof data === "string") {
+          const parsed = JSON.parse(data);
           const text = extractTranscript(parsed);
           if (text) latestText = text;
           return;
-        } else {
-          throw new SttRequestError("火山引擎返回了未知类型的数据帧");
+        }
+        const buffer = wsChunkToArrayBuffer(data);
+        if (isBinary === false) {
+          const textMsg = decoder.decode(buffer).trim();
+          if (textMsg) {
+            try {
+              const parsed = JSON.parse(textMsg);
+              const text = extractTranscript(parsed);
+              if (text) latestText = text;
+              return;
+            } catch {
+              // 非 JSON 文本帧忽略，继续等待二进制结果帧
+              return;
+            }
+          }
         }
 
         const frame = parseServerFrame(buffer);
@@ -511,21 +588,33 @@ async function transcribeWithVolcengine(
       }
     };
 
-    ws.onerror = () => {
+    ws.on("message", (...args: never[]) => {
+      void handleIncoming(args[0], args[1] as boolean | undefined);
+    });
+
+    ws.on("error", (...args: never[]) => {
+      const err = args[0] as { message?: string } | undefined;
       finish(
         new SttRequestError(
-          `无法连接火山引擎语音识别（${config.endpoint}，资源 ID：${config.resourceId}）。请检查 VOLCENGINE_API_KEY 是否正确有效、已开通对应语音识别服务且网络可访问`,
+          `无法连接火山引擎语音识别（${config.endpoint}，资源 ID：${config.resourceId}）：${
+            err?.message || "网络连接失败"
+          }。请检查 VOLCENGINE_API_KEY 是否正确有效、已开通对应语音识别服务且网络可访问`,
         ),
       );
-    };
+    });
 
-    ws.onclose = (event: CloseEvent) => {
+    ws.on("close", (...args: never[]) => {
       if (!settled) {
-        finish(
-          new SttRequestError(volcCloseHint(event.code, event.reason || "")),
-        );
+        const code = typeof args[0] === "number" ? args[0] : 0;
+        const reason =
+          typeof args[1] === "string"
+            ? args[1]
+            : args[1]
+              ? String(args[1])
+              : "";
+        finish(new SttRequestError(volcCloseHint(code, reason)));
       }
-    };
+    });
   });
 }
 
