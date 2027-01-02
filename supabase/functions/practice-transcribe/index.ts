@@ -37,6 +37,7 @@ const handlers: Record<string, Handler> = {
       const text = await transcribeAudio({
         data: downloaded.arrayBuffer,
         mime,
+        userId: user.id,
       });
       const answer = await saveAnswerTranscription({
         userId: user.id,

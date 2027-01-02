@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import SessionReview from "@/components/records/session-review";
 import { BackLink, ForwardLink } from "@/components/nav-link";
 import { apiFetch, errorMessage } from "@/lib/api-client";
+import { convertAudioBlobToWav } from "@/lib/audio/wav";
 import RecordingPanel from "./recording-panel";
 import ScoreFeedbackPanel from "./score-feedback-panel";
 import { releaseMicrophone } from "@/lib/practice/microphone";
@@ -237,14 +238,23 @@ export default function PracticeSessionClient({
     setBusy("upload");
     let uploadError: string | null = null;
     try {
-      const size = blob.size;
+      // 浏览器默认录音多为 WebM/Opus 或 MP4，先统一转为火山引擎一句话识别支持的 16kHz 单声道 WAV
+      let uploadBlob = blob;
+      let uploadMime = mime;
+      try {
+        uploadBlob = await convertAudioBlobToWav(blob);
+        uploadMime = "audio/wav";
+      } catch (convertErr) {
+        console.warn("[practice] 录音转换为 WAV 失败，将尝试上传原始录音", convertErr);
+      }
+      const size = uploadBlob.size;
       const base = `/api/practice/sessions/${session.id}/answers/${answerId}/audio`;
       const prepRes = await apiFetch(base, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "prepare",
-          mime,
+          mime: uploadMime,
           size,
           duration_ms: durationMs,
         }),
@@ -256,10 +266,10 @@ export default function PracticeSessionClient({
         const putRes = await fetch(prepData.upload_url as string, {
           method: "PUT",
           headers: {
-            "content-type": mime,
+            "content-type": uploadMime,
             "x-upsert": "false",
           },
-          body: blob,
+          body: uploadBlob,
         });
         if (!putRes.ok) {
           const putText = await putRes.text().catch(() => "");
@@ -273,7 +283,7 @@ export default function PracticeSessionClient({
             body: JSON.stringify({
               action: "confirm",
               path: prepData.path,
-              mime,
+              mime: uploadMime,
               duration_ms: durationMs,
               size,
             }),
